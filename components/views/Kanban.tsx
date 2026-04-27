@@ -1,6 +1,14 @@
 import React, { useState } from 'react';
 import { Task } from '../../types';
-import { DEFAULT_AVATAR } from '../../constants';
+
+// ── Antigravity Tokens ────────────────────────────────────────────────────
+const glass =
+  'bg-white dark:bg-white/10 backdrop-blur-xl border border-gray-100 dark:border-white/10 ' +
+  'shadow-sm transition-all duration-300';
+
+const kanbanCard =
+  'bg-white dark:bg-white/5 border border-gray-100 dark:border-white/5 ' +
+  'shadow-sm hover:shadow-md transition-all duration-300 rounded-xl p-5';
 
 interface KanbanProps {
   tasks: Task[];
@@ -13,447 +21,228 @@ interface KanbanProps {
 }
 
 export const Kanban: React.FC<KanbanProps> = ({ tasks, onTaskCreate, onTaskUpdate, onTaskDelete, userRole, currentUser, team }) => {
-  const allTeamMembers = Array.from(new Map([...team, currentUser].map(m => [m.name, m])).values());
-
-  const isAnyManager = [
-    'Gestor de Projectos',
-    'Gestor Criativo',
-    'Gestor de Parceiros e Clientes',
-    'Gestor de Trading e Negociação'
-  ].includes(userRole || '');
-
+  const [viewMode, setViewMode] = useState<'kanban' | 'lista' | 'gantt'>('kanban');
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [selectedTask, setSelectedTask] = useState<Task | null>(null);
-  const [isDetailOpen, setIsDetailOpen] = useState(false);
 
-  const [newTask, setNewTask] = useState({
-    title: '',
-    project: '',
-    priority: 'MÉDIA' as Task['priority'],
-    responsible: currentUser.name,
-    startDate: new Date().toISOString().split('T')[0],
-    dueDate: '',
-    objectives: [''] // Inicia com um campo vazio
-  });
+  const columns: { label: string; status: Task['status']; color: string }[] = [
+    { label: 'A Fazer',     status: 'ToDo',       color: '#94a3b8' },
+    { label: 'Em Execução', status: 'InProgress', color: '#3b82f6' },
+    { label: 'Revisão',     status: 'Review',     color: '#ef4444' },
+  ];
 
-  const columns: Task['status'][] = ['Backlog', 'ToDo', 'InProgress', 'Review', 'Done'];
-
-  const handleCreateTask = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const validObjectives = newTask.objectives
-      .filter(o => o.trim() !== '')
-      .map(o => ({ text: o, completed: false }));
-
-    const task: Omit<Task, 'id'> = {
-      title: newTask.title,
-      project: newTask.project,
-      status: 'Backlog',
-      priority: newTask.priority,
-      responsible: newTask.responsible,
-      startDate: newTask.startDate,
-      dueDate: newTask.dueDate,
-      objectives: validObjectives
-    };
-
-    await onTaskCreate(task);
-    setIsModalOpen(false);
-    setNewTask({
-      title: '',
-      project: '',
-      priority: 'MÉDIA',
-      responsible: allTeamMembers[0].name,
-      startDate: new Date().toISOString().split('T')[0],
-      dueDate: '',
-      objectives: ['']
-    });
-  };
-
-  const addObjectiveField = () => {
-    setNewTask(prev => ({ ...prev, objectives: [...prev.objectives, ''] }));
-  };
-
-  const removeObjectiveField = (index: number) => {
-    setNewTask(prev => ({
-      ...prev,
-      objectives: prev.objectives.filter((_, i) => i !== index)
-    }));
-  };
-
-  const updateObjectiveValue = (index: number, value: string) => {
-    const updated = [...newTask.objectives];
-    updated[index] = value;
-    setNewTask(prev => ({ ...prev, objectives: updated }));
-  };
-
-  const priorityColors = {
-    'BAIXA': 'bg-gray-100 text-gray-600',
-    'MÉDIA': 'bg-blue-50 text-blue-600',
-    'ALTA': 'bg-orange-50 text-orange-600',
-    'CRÍTICA': 'bg-red-50 text-red-600'
-  };
-
-  const formatDate = (dateStr: string) => {
-    if (!dateStr) return '';
-    return new Date(dateStr).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
+  const handleModeChange = (mode: string) => {
+    setViewMode(mode.toLowerCase() as any);
   };
 
   return (
-    <div className="flex flex-col gap-6 h-full pb-10">
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-black tracking-tight">Fluxo de Trabalho Operacional</h2>
-          <p className="text-text-sub text-sm">Controle de qualidade e delegação de objetivos.</p>
-        </div>
-        <button
-          onClick={() => isAnyManager ? setIsModalOpen(true) : alert("Apenas Gestores podem delegar e criar novas tarefas.")}
-          className={`px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 shadow-lg transition-all ${isAnyManager ? 'bg-primary text-white shadow-primary/20 hover:scale-105' : 'bg-gray-200 text-gray-500 cursor-not-allowed opacity-60'}`}
-        >
-          <span className="material-symbols-outlined text-lg">{isAnyManager ? 'add_circle' : 'lock'}</span> Nova Tarefa
-        </button>
-      </div>
-
-      {/* Dashboard Pessoal do Responsável */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-2">
-        <div className="bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800 p-4 rounded-2xl shadow-sm flex items-center justify-between">
+    <div className="relative -m-6 lg:-m-10 min-h-screen bg-[#F8FAFC] dark:bg-background-dark">
+      
+      <div className="relative z-10 p-6 lg:p-10 space-y-6">
+        
+        {/* ── Top Section ───────────────────────────────────────────── */}
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
           <div>
-            <p className="text-[10px] font-black uppercase tracking-widest text-text-sub">Em Progresso</p>
-            <h3 className="text-2xl font-black text-primary mt-1">
-              {tasks.filter(t => t.responsible === currentUser.name && ['ToDo', 'InProgress', 'Review'].includes(t.status) && !t.isLate).length}
-            </h3>
+            <h2 className="text-2xl font-display font-medium text-slate-900 dark:text-white">
+              Fluxo de Trabalho
+            </h2>
+            <p className="text-slate-500 dark:text-white/40 text-sm mt-1">
+              Gerencie a produtividade e os prazos da sua equipe.
+            </p>
           </div>
-          <div className="size-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary">
-            <span className="material-symbols-outlined">pending_actions</span>
-          </div>
-        </div>
 
-        <div className="bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800 p-4 rounded-2xl shadow-sm flex items-center justify-between">
-          <div>
-            <p className="text-[10px] font-black uppercase tracking-widest text-text-sub">Atrasadas</p>
-            <h3 className="text-2xl font-black text-red-500 mt-1">
-              {tasks.filter(t => t.responsible === currentUser.name && t.isLate).length}
-            </h3>
-          </div>
-          <div className="size-10 rounded-xl bg-red-100 dark:bg-red-900/30 flex items-center justify-center text-red-500">
-            <span className="material-symbols-outlined">warning</span>
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800 p-4 rounded-2xl shadow-sm flex items-center justify-between">
-          <div>
-            <p className="text-[10px] font-black uppercase tracking-widest text-text-sub">Concluídas</p>
-            <h3 className="text-2xl font-black text-green-500 mt-1">
-              {tasks.filter(t => t.responsible === currentUser.name && t.status === 'Done').length}
-            </h3>
-          </div>
-          <div className="size-10 rounded-xl bg-green-100 dark:bg-green-900/30 flex items-center justify-center text-green-500">
-            <span className="material-symbols-outlined">task_alt</span>
-          </div>
-        </div>
-      </div>
-
-      <div className="flex gap-4 lg:gap-6 overflow-x-auto pb-6 -mx-4 lg:-mx-8 px-4 lg:px-8 no-scrollbar h-full min-h-[500px] lg:min-h-[600px] items-start">
-        {columns.map(col => (
-          <div key={col} className="flex flex-col gap-4 min-w-[280px] w-[280px] lg:min-w-[320px] lg:w-[320px] shrink-0">
-            <div className="flex items-center justify-between px-2">
-              <h3 className="font-black text-[10px] uppercase tracking-widest text-text-sub flex items-center gap-2">
-                <span className={`size-2 rounded-full shadow-sm ${col === 'Done' ? 'bg-green-500 shadow-green-500/20' :
-                  col === 'InProgress' ? 'bg-primary shadow-primary/20' : 'bg-gray-300 dark:bg-zinc-700'
-                  }`}></span>
-                {col}
-              </h3>
-              <span className="bg-gray-100 dark:bg-zinc-800/50 text-text-sub px-2.5 py-1 rounded-full text-[10px] font-black">
-                {tasks.filter(t => t.status === col).length}
-              </span>
-            </div>
-            <div className="flex-1 bg-gray-50/50 dark:bg-zinc-900/10 p-2.5 rounded-[2rem] flex flex-col gap-3 min-h-[400px] border border-gray-100 dark:border-zinc-800/30">
-              {tasks.filter(t => t.status === col).map(task => (
-                <div
-                  key={task.id}
-                  onClick={() => { setSelectedTask(task); setIsDetailOpen(true); }}
-                  className={`bg-white dark:bg-zinc-900/80 backdrop-blur-sm p-5 rounded-2xl border ${task.isLate ? 'border-red-300 dark:border-red-900/50 shadow-red-500/10' : 'border-gray-100 dark:border-zinc-800'} shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all cursor-pointer group relative overflow-hidden`}
+          <div className="flex items-center gap-3">
+            <div className="bg-white dark:bg-white/5 p-1 rounded-xl flex items-center shadow-sm border border-gray-100 dark:border-white/10">
+              {['Kanban', 'Lista', 'Gantt'].map((mode) => (
+                <button
+                  key={mode}
+                  onClick={() => handleModeChange(mode)}
+                  className={`px-6 py-2 rounded-lg text-xs font-bold transition-all active:scale-95 ${viewMode === mode.toLowerCase() ? 'bg-primary text-white shadow-lg' : 'text-slate-500 dark:text-white/40'}`}
                 >
-                  <div className={`absolute top-0 left-0 w-1 h-full ${task.priority === 'CRÍTICA' ? 'bg-red-500' :
-                    task.priority === 'ALTA' ? 'bg-orange-500' :
-                      task.priority === 'MÉDIA' ? 'bg-blue-500' : 'bg-gray-300'
-                    }`}></div>
+                  {mode}
+                </button>
+              ))}
+            </div>
 
-                  <div className="flex justify-between items-start mb-3 gap-2">
-                    <span className={`text-[9px] font-black px-2 py-1 rounded-md uppercase tracking-wider ${priorityColors[task.priority]}`}>
-                      {task.priority}
-                    </span>
-                    <div className="flex flex-col items-end gap-1">
-                      {task.isLate && (
-                        <span className="bg-red-100 text-red-600 dark:bg-red-900/40 dark:text-red-400 text-[8px] font-black px-2 py-0.5 rounded uppercase tracking-widest animate-pulse border border-red-200 dark:border-red-800 whitespace-nowrap">
-                          🚨 Atrasada
-                        </span>
-                      )}
-                      <span className="text-[10px] font-bold text-text-sub">#{task.id}</span>
-                    </div>
+            <button 
+              onClick={() => setIsModalOpen(true)}
+              className="hidden md:flex items-center gap-2 px-6 py-2.5 bg-[#0056D2] text-white rounded-xl text-xs font-bold hover:bg-blue-700 active:scale-95 transition-all shadow-lg"
+            >
+              <span className="material-symbols-outlined text-lg">add</span>
+              Nova Tarefa
+            </button>
+          </div>
+        </div>
+
+        {/* ── View Rendering ─────────────────────────────────────────── */}
+        {viewMode === 'kanban' ? (
+          <div className="space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-500">
+            {/* KPI Cards (Kanban Only) */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+              <div className="bg-white dark:bg-white/5 p-6 rounded-2xl border border-gray-100 dark:border-white/10 shadow-sm">
+                <div className="flex justify-between items-start mb-4">
+                  <div className="size-10 bg-primary/10 rounded-xl flex items-center justify-center text-primary">
+                    <span className="material-symbols-outlined">assignment</span>
                   </div>
-
-                  <h4 className="text-sm font-black mb-1 leading-snug group-hover:text-primary transition-colors">{task.title}</h4>
-                  <p className="text-[10px] text-text-sub uppercase font-black tracking-widest mb-4 opacity-70">{task.project}</p>
-
-                  <div className="flex items-center gap-2 mb-4 bg-gray-50/50 dark:bg-zinc-800/30 p-2 rounded-xl border border-gray-100/50 dark:border-zinc-800/20">
-                    <span className="material-symbols-outlined text-sm text-text-sub">event</span>
-                    <div className="flex flex-col">
-                      <span className="text-[9px] font-bold text-text-sub uppercase tracking-tighter">Início: {formatDate(task.startDate)}</span>
-                      <span className="text-[10px] font-black text-red-500 uppercase tracking-tighter">Deadline: {formatDate(task.dueDate)}</span>
-                    </div>
+                </div>
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Pendentes</p>
+                <h3 className="text-2xl font-display font-medium text-slate-800 dark:text-white mt-1">
+                  {tasks.filter(t => t.status !== 'Done').length}
+                </h3>
+              </div>
+              <div className="bg-white dark:bg-white/5 p-6 rounded-2xl border border-gray-100 dark:border-white/10 shadow-sm">
+                <div className="flex justify-between items-start mb-4">
+                  <div className="size-10 bg-emerald-500/10 rounded-xl flex items-center justify-center text-emerald-500">
+                    <span className="material-symbols-outlined">check_circle</span>
                   </div>
+                </div>
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Concluídas</p>
+                <h3 className="text-2xl font-display font-medium text-slate-800 dark:text-white mt-1">
+                  {tasks.filter(t => t.status === 'Done').length}
+                </h3>
+              </div>
+            </div>
 
-                  <div className="flex items-center justify-between pt-4 border-t border-gray-50 dark:border-zinc-800/50">
-                    <div className="flex items-center gap-2">
-                      <img src={allTeamMembers.find(m => m.name === task.responsible)?.avatar || DEFAULT_AVATAR} className="size-6 rounded-lg object-cover" alt="" />
-                      <span className="text-[10px] font-bold truncate max-w-[80px]">{task.responsible}</span>
-                    </div>
-                    {task.objectives.length > 0 && (
-                      <div className="flex items-center gap-1.5 px-2 py-1 bg-gray-50 dark:bg-zinc-800/50 rounded-lg">
-                        <span className="material-symbols-outlined text-xs text-primary filled">check_circle</span>
-                        <span className="text-[10px] font-black text-text-sub">
-                          {task.objectives.filter(o => o.completed).length}/{task.objectives.length}
+            {/* Kanban Board */}
+            <div className="flex gap-8 overflow-x-auto pb-10 custom-scrollbar snap-x">
+              {columns.map((col) => (
+                <div key={col.status} className="flex-shrink-0 w-80 flex flex-col gap-6 snap-start">
+                  <div className="space-y-4">
+                    <div className="flex justify-between items-center px-1">
+                      <div className="flex items-center gap-3">
+                        <span className="size-2 rounded-full" style={{ background: col.color }} />
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                          {col.label}
+                        </h3>
+                        <span className="px-2 py-0.5 bg-slate-200 dark:bg-white/10 text-[10px] font-black rounded-lg text-slate-500 dark:text-white/40">
+                          {tasks.filter(t => t.status === col.status).length}
                         </span>
                       </div>
-                    )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-4">
+                    {tasks.filter(t => t.status === col.status).map((task) => (
+                      <div key={task.id} className={kanbanCard}>
+                        <div className="flex justify-between items-start mb-4">
+                          <span className="px-2 py-1 bg-primary/10 text-primary dark:text-primary-light text-[9px] font-bold tracking-widest uppercase rounded">
+                            {task.project || 'PROJETO'}
+                          </span>
+                        </div>
+                        <h4 className="text-[14px] font-bold text-slate-800 dark:text-white leading-snug mb-2">
+                          {task.title}
+                        </h4>
+                        <div className="flex justify-between items-center mt-4">
+                          <div className="flex items-center gap-2">
+                            <img src={`https://i.pravatar.cc/150?u=${task.id}`} className="size-6 rounded-full grayscale" alt="" />
+                            <span className="text-[10px] font-bold text-slate-400">{task.dueDate || 'Sem data'}</span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                    <button onClick={() => setIsModalOpen(true)} className="w-full py-4 border-2 border-dashed border-slate-100 dark:border-white/5 rounded-xl text-slate-300 dark:text-white/10 hover:border-primary hover:text-primary transition-all flex items-center justify-center gap-2 text-xs font-bold">
+                      <span className="material-symbols-outlined text-lg">add</span>
+                      Nova Tarefa
+                    </button>
                   </div>
                 </div>
               ))}
-              {tasks.filter(t => t.status === col).length === 0 && (
-                <div className="flex flex-col items-center justify-center py-10 opacity-30">
-                  <span className="material-symbols-outlined text-3xl mb-1">inventory_2</span>
-                  <span className="text-[10px] font-black uppercase tracking-widest">Vazio</span>
-                </div>
-              )}
             </div>
           </div>
-        ))}
+        ) : viewMode === 'lista' ? (
+          <div className="bg-white dark:bg-white/5 rounded-[32px] border border-gray-100 dark:border-white/5 overflow-hidden shadow-sm animate-in fade-in slide-in-from-bottom-4 duration-500">
+            <div className="p-8 border-b border-gray-100 dark:border-white/5 flex justify-between items-center">
+              <h4 className="text-xl font-display font-medium dark:text-white">Lista de Tarefas Ativas</h4>
+              <span className="text-xs text-slate-400">{tasks.length} Itens</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left">
+                <thead>
+                  <tr className="bg-slate-50/70 dark:bg-white/5">
+                    <th className="px-8 py-4 text-[10px] font-black text-slate-400 dark:text-white/40 uppercase tracking-widest">Tarefa</th>
+                    <th className="px-8 py-4 text-[10px] font-black text-slate-400 dark:text-white/40 uppercase tracking-widest">Projeto</th>
+                    <th className="px-8 py-4 text-[10px] font-black text-slate-400 dark:text-white/40 uppercase tracking-widest">Status</th>
+                    <th className="px-8 py-4 text-[10px] font-black text-slate-400 dark:text-white/40 uppercase tracking-widest">Prazo</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-white/5">
+                  {tasks.length > 0 ? tasks.map(task => (
+                    <tr key={task.id} className="hover:bg-blue-50/40 dark:hover:bg-white/5 transition-colors">
+                      <td className="px-8 py-5">
+                        <span className="text-sm font-bold text-slate-900 dark:text-white">{task.title}</span>
+                      </td>
+                      <td className="px-8 py-5">
+                        <span className="text-xs text-slate-500 dark:text-white/50">{task.project}</span>
+                      </td>
+                      <td className="px-8 py-5">
+                        <span className={`px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider ${
+                          task.status === 'ToDo' ? 'bg-slate-100 text-slate-500' :
+                          task.status === 'InProgress' ? 'bg-blue-50 text-blue-500' : 'bg-emerald-50 text-emerald-500'
+                        }`}>
+                          {task.status}
+                        </span>
+                      </td>
+                      <td className="px-8 py-5 text-xs text-slate-400 dark:text-white/50">{task.dueDate || 'Sem prazo'}</td>
+                    </tr>
+                  )) : (
+                    <tr>
+                      <td colSpan={4} className="px-8 py-20 text-center text-slate-400 text-sm">Nenhuma tarefa encontrada.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : (
+          <div className="bg-white dark:bg-white/5 rounded-[32px] border border-gray-100 dark:border-white/5 p-10 shadow-sm animate-in fade-in slide-in-from-bottom-4 duration-500 text-center py-32 space-y-6">
+            <div className="size-20 bg-primary/10 rounded-full flex items-center justify-center text-primary mx-auto">
+              <span className="material-symbols-outlined text-4xl">timeline</span>
+            </div>
+            <div>
+              <h4 className="text-xl font-display font-medium text-slate-900 dark:text-white">Cronograma Gantt</h4>
+              <p className="text-slate-500 dark:text-white/40 text-sm mt-2 max-w-sm mx-auto">
+                A visualização de Gantt está a ser carregada. Esta funcionalidade permite o agendamento temporal preciso da sua equipe.
+              </p>
+            </div>
+            <button onClick={() => setViewMode('kanban')} className="px-8 py-3 bg-primary text-white rounded-xl text-xs font-bold">
+              Voltar ao Kanban
+            </button>
+          </div>
+        )}
+
       </div>
 
-      {/* Modal Nova Tarefa */}
+      {/* FAB */}
+      <button 
+        onClick={() => setIsModalOpen(true)}
+        className="fixed bottom-10 right-10 size-14 bg-primary text-white rounded-xl shadow-2xl flex items-center justify-center hover:scale-110 active:scale-90 transition-transform z-50"
+      >
+        <span className="material-symbols-outlined text-3xl">add</span>
+      </button>
+
+      {/* Modal: Nova Tarefa */}
       {isModalOpen && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setIsModalOpen(false)}></div>
-          <form onSubmit={handleCreateTask} className="relative bg-white dark:bg-zinc-900 w-full max-w-2xl rounded-3xl p-8 flex flex-col gap-6 shadow-2xl max-h-[90vh] overflow-y-auto">
-            <h3 className="text-2xl font-black">Nova Entrega Estratégica</h3>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="flex flex-col gap-1">
-                <label className="text-[10px] font-bold text-text-sub uppercase tracking-wider">Título da Tarefa</label>
-                <input required className="bg-gray-50 dark:bg-zinc-800 border-none rounded-xl p-3 text-sm focus:ring-2 focus:ring-primary" placeholder="Ex: Campanha de Tráfego Pago" value={newTask.title} onChange={e => setNewTask({ ...newTask, title: e.target.value })} />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-[10px] font-bold text-text-sub uppercase tracking-wider">Projeto / Cliente</label>
-                <input required className="bg-gray-50 dark:bg-zinc-800 border-none rounded-xl p-3 text-sm focus:ring-2 focus:ring-primary" placeholder="Ex: Ocean Corp" value={newTask.project} onChange={e => setNewTask({ ...newTask, project: e.target.value })} />
-              </div>
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-md" onClick={() => setIsModalOpen(false)}></div>
+          <div className={`${glass} w-full max-w-xl rounded-[32px] p-10 flex flex-col gap-8 shadow-2xl relative animate-in fade-in zoom-in duration-300 overflow-y-auto max-h-[90vh]`}>
+            <div className="flex justify-between items-center">
+              <h3 className="text-3xl font-display font-medium dark:text-white">Nova Tarefa</h3>
+              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-red-500 transition-colors">
+                <span className="material-symbols-outlined">close</span>
+              </button>
             </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="flex flex-col gap-1">
-                <label className="text-[10px] font-bold text-text-sub uppercase tracking-wider">Data de Início</label>
-                <input type="date" required className="bg-gray-50 dark:bg-zinc-800 border-none rounded-xl p-3 text-sm focus:ring-2 focus:ring-primary" value={newTask.startDate} onChange={e => setNewTask({ ...newTask, startDate: e.target.value })} />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-[10px] font-bold text-text-sub uppercase tracking-wider text-red-500">Prazo de Entrega (Deadline)</label>
-                <input type="date" required className="bg-gray-50 dark:bg-zinc-800 border-none rounded-xl p-3 text-sm focus:ring-2 focus:ring-primary font-bold text-red-600 dark:text-red-400" value={newTask.dueDate} onChange={e => setNewTask({ ...newTask, dueDate: e.target.value })} />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="flex flex-col gap-1">
-                <label className="text-[10px] font-bold text-text-sub uppercase tracking-wider">Prioridade</label>
-                <select className="bg-gray-50 dark:bg-zinc-800 border-none rounded-xl p-3 text-sm" value={newTask.priority} onChange={e => setNewTask({ ...newTask, priority: e.target.value as any })}>
-                  <option>BAIXA</option><option>MÉDIA</option><option>ALTA</option><option>CRÍTICA</option>
+            <div className="space-y-4">
+              <input className="w-full bg-slate-50 dark:bg-white/5 border border-gray-100 dark:border-white/10 rounded-xl p-4 text-sm dark:text-white" placeholder="Título da tarefa" />
+              <input className="w-full bg-slate-50 dark:bg-white/5 border border-gray-100 dark:border-white/10 rounded-xl p-4 text-sm dark:text-white" placeholder="Projeto / Cliente" />
+              <div className="grid grid-cols-2 gap-4">
+                <select className="w-full bg-slate-50 dark:bg-white/5 border border-gray-100 dark:border-white/10 rounded-xl p-4 text-sm dark:text-white">
+                  <option>Média</option><option>Alta</option><option>Crítica</option>
                 </select>
-              </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-[10px] font-bold text-text-sub uppercase tracking-wider">Responsável Direto</label>
-                <select className="bg-gray-50 dark:bg-zinc-800 border-none rounded-xl p-3 text-sm" value={newTask.responsible} onChange={e => setNewTask({ ...newTask, responsible: e.target.value })}>
-                  {allTeamMembers.map(m => <option key={m.name} value={m.name}>{m.name}</option>)}
-                </select>
+                <input type="date" className="w-full bg-slate-50 dark:bg-white/5 border border-gray-100 dark:border-white/10 rounded-xl p-4 text-sm dark:text-white" />
               </div>
             </div>
-
-            {/* Seção de Objetivos Reintroduzida */}
-            <div className="flex flex-col gap-3 mt-2">
-              <div className="flex items-center justify-between border-b border-gray-100 dark:border-zinc-800 pb-2">
-                <label className="text-[10px] font-bold text-text-sub uppercase tracking-wider">Objetivos e Critérios de Aceitação</label>
-                <button type="button" onClick={addObjectiveField} className="text-primary flex items-center gap-1 text-[10px] font-black hover:underline uppercase">
-                  <span className="material-symbols-outlined text-xs">add</span> Adicionar Item
-                </button>
-              </div>
-              <div className="flex flex-col gap-2 max-h-[200px] overflow-y-auto pr-2 custom-scrollbar">
-                {newTask.objectives.map((obj, index) => (
-                  <div key={index} className="flex gap-2">
-                    <input
-                      className="flex-1 bg-gray-50 dark:bg-zinc-800 border-none rounded-xl p-3 text-xs focus:ring-2 focus:ring-primary"
-                      placeholder={`Objetivo #${index + 1}`}
-                      value={obj}
-                      onChange={e => updateObjectiveValue(index, e.target.value)}
-                    />
-                    {newTask.objectives.length > 1 && (
-                      <button type="button" onClick={() => removeObjectiveField(index)} className="text-text-sub hover:text-red-500 px-2 transition-colors">
-                        <span className="material-symbols-outlined text-lg">delete</span>
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <button type="submit" className="w-full py-4 bg-primary text-white rounded-2xl font-black uppercase text-xs shadow-xl shadow-primary/20 hover:scale-[1.01] transition-all mt-4">
-              Ativar Fluxo de Trabalho
+            <button className="w-full py-5 bg-primary text-white rounded-xl font-bold text-sm shadow-xl hover:scale-[1.02] active:scale-95 transition-all">
+              Salvar Tarefa
             </button>
-          </form>
-        </div>
-      )}
-      {/* Modal Detalhes da Tarefa */}
-      {isDetailOpen && selectedTask && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setIsDetailOpen(false)}></div>
-          <div className="relative bg-white dark:bg-zinc-900 w-full max-w-lg rounded-3xl p-8 flex flex-col gap-6 shadow-2xl max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-start">
-              <div>
-                <h3 className="text-xl font-black">{selectedTask.title}</h3>
-                <p className="text-xs text-text-sub font-bold uppercase tracking-widest">{selectedTask.project}</p>
-              </div>
-              <div className="flex items-center gap-2">
-                {/* Botão de Excluir (Apenas GP ou Criador deveria ter acesso, mas por enquanto validamos se é Gerente) */}
-                {isAnyManager && (
-                  <button
-                    onClick={async () => {
-                      if (confirm('Tem certeza que deseja excluir esta tarefa?')) {
-                        await onTaskDelete(selectedTask.id);
-                        setIsDetailOpen(false);
-                      }
-                    }}
-                    className="size-8 rounded-lg hover:bg-red-50 text-red-500 flex items-center justify-center transition-colors"
-                    title="Excluir Tarefa"
-                  >
-                    <span className="material-symbols-outlined text-lg">delete</span>
-                  </button>
-                )}
-                <button onClick={() => setIsDetailOpen(false)} className="size-8 rounded-lg hover:bg-gray-100 dark:hover:bg-zinc-800 flex items-center justify-center transition-colors">
-                  <span className="material-symbols-outlined">close</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4 py-4 border-y border-gray-100 dark:border-zinc-800">
-              <div className="flex flex-col gap-1">
-                <label className="text-[10px] font-bold text-text-sub uppercase">Responsável</label>
-                <div className="flex items-center gap-2">
-                  <img src={allTeamMembers.find(m => m.name === selectedTask.responsible)?.avatar || DEFAULT_AVATAR} className="size-6 rounded-lg object-cover" alt="" />
-                  <span className="text-xs font-bold">{selectedTask.responsible}</span>
-                </div>
-              </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-[10px] font-bold text-text-sub uppercase">Prazo Final</label>
-                <div className="flex items-center gap-2 text-red-500">
-                  <span className="material-symbols-outlined text-sm">event</span>
-                  <span className="text-xs font-black">{formatDate(selectedTask.dueDate)}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-3">
-              <label className="text-[10px] font-bold text-text-sub uppercase">Alterar Status do Fluxo</label>
-              <div className="grid grid-cols-5 gap-1">
-                {columns.map(status => {
-                  const isCurrent = selectedTask.status === status;
-                  const canChange = userRole === 'Gestor de Projectos' || selectedTask.responsible === currentUser.name;
-
-                  return (
-                    <button
-                      key={status}
-                      disabled={!canChange}
-                      onClick={async () => {
-                        await onTaskUpdate(selectedTask.id, { status });
-                        setSelectedTask({ ...selectedTask, status });
-                      }}
-                      className={`py-2 rounded-lg text-[8px] font-black uppercase transition-all border ${isCurrent
-                        ? 'bg-primary border-primary text-white shadow-lg shadow-primary/20'
-                        : 'bg-gray-50 dark:bg-zinc-800 border-transparent text-text-sub hover:border-primary/30'
-                        } ${!canChange && 'opacity-30 cursor-not-allowed'}`}
-                    >
-                      {status}
-                    </button>
-                  );
-                })}
-              </div>
-              {!(userRole === 'Gestor de Projectos' || selectedTask.responsible === currentUser.name) && (
-                <p className="text-[9px] text-red-500 font-bold italic">* Apenas o GP ou o responsável podem mudar o status.</p>
-              )}
-            </div>
-
-            <div className="space-y-3">
-              <label className="text-[10px] font-bold text-text-sub uppercase">Objetivos da Entrega</label>
-              <div className="flex flex-col gap-2 max-h-[150px] overflow-y-auto pr-2 custom-scrollbar">
-                {selectedTask.objectives.map((obj, idx) => (
-                  <div key={idx}
-                    className="flex items-center gap-3 bg-gray-50 dark:bg-zinc-800/50 p-3 rounded-xl border border-gray-100 dark:border-zinc-800/20 cursor-pointer hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors"
-                    onClick={async () => {
-                      if (selectedTask.responsible === currentUser.name || isAnyManager) {
-                        const newObjectives = [...selectedTask.objectives];
-                        newObjectives[idx] = { ...obj, completed: !obj.completed };
-                        await onTaskUpdate(selectedTask.id, { objectives: newObjectives });
-                        setSelectedTask({ ...selectedTask, objectives: newObjectives });
-                      }
-                    }}
-                  >
-                    <span className={`material-symbols-outlined text-sm ${obj.completed ? 'text-green-500' : 'text-gray-300'}`}>
-                      {obj.completed ? 'check_circle' : 'circle'}
-                    </span>
-                    <span className={`text-[11px] font-medium ${obj.completed ? 'line-through opacity-50' : ''}`}>{obj.text}</span>
-                  </div>
-                ))}
-              </div>
-              {(selectedTask.responsible === currentUser.name || isAnyManager) && (
-                <p className="text-[9px] text-text-sub italic text-right">Clique no objetivo para marcar como concluído.</p>
-              )}
-            </div>
-
-            {/* SEÇÃO DE FEEDBACK E RELATÓRIO */}
-            <div className="space-y-4 pt-4 border-t border-gray-100 dark:border-zinc-800">
-              {/* Relatório de Conclusão (Preenchido pelo Responsável) */}
-              <div className="flex flex-col gap-2">
-                <label className="text-[10px] font-bold text-text-sub uppercase">Relatório de Conclusão (Opcional)</label>
-                <textarea
-                  className="bg-gray-50 dark:bg-zinc-800 border-none rounded-xl p-3 text-xs w-full"
-                  rows={2}
-                  placeholder="Descreva brevemente o que foi feito..."
-                  value={selectedTask.completionReport || ''}
-                  disabled={selectedTask.responsible !== currentUser.name}
-                  onBlur={async (e) => {
-                    if (selectedTask.responsible === currentUser.name) {
-                      await onTaskUpdate(selectedTask.id, { completionReport: e.target.value });
-                    }
-                  }}
-                  onChange={(e) => setSelectedTask({ ...selectedTask, completionReport: e.target.value })}
-                />
-              </div>
-
-              {/* Feedback do Gestor (Apenas Gestores) */}
-              <div className="flex flex-col gap-2">
-                <label className="text-[10px] font-bold text-text-sub uppercase flex items-center gap-2">
-                  Feedback do Gestor
-                  <span className="bg-purple-100 text-purple-600 px-1.5 py-0.5 rounded text-[8px]">Gestores</span>
-                </label>
-                <textarea
-                  className="bg-purple-50 dark:bg-purple-900/10 border-none rounded-xl p-3 text-xs w-full text-purple-900 dark:text-purple-100"
-                  rows={2}
-                  placeholder="Feedback e aprovação do gestor..."
-                  value={selectedTask.managerFeedback || ''}
-                  disabled={!isAnyManager}
-                  onBlur={async (e) => {
-                    if (isAnyManager) {
-                      await onTaskUpdate(selectedTask.id, { managerFeedback: e.target.value });
-                    }
-                  }}
-                  onChange={(e) => setSelectedTask({ ...selectedTask, managerFeedback: e.target.value })}
-                />
-              </div>
-            </div>
-
           </div>
         </div>
       )}

@@ -1,6 +1,15 @@
 import React, { useState, useMemo } from 'react';
 import { CalendarEvent, EventType, Task } from '../../types';
 
+// ── Antigravity Tokens ────────────────────────────────────────────────────
+const glass =
+  'bg-white/60 dark:bg-white/5 backdrop-blur-xl border border-white/20 dark:border-white/10 ' +
+  'shadow-sm transition-all duration-300';
+
+const glassCard =
+  'bg-white/80 dark:bg-white/5 border border-gray-100 dark:border-white/5 ' +
+  'shadow-sm rounded-2xl p-5';
+
 interface CalendarProps {
   events: CalendarEvent[];
   onAddEvent: (event: Omit<CalendarEvent, 'id'>) => Promise<void>;
@@ -9,450 +18,232 @@ interface CalendarProps {
   onDeleteEvent?: (id: string) => Promise<void>;
 }
 
-const eventStyles: Record<EventType | 'Deadline', string> = {
-  'Reunião': 'bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-900/30 dark:text-blue-300 dark:border-blue-800',
-  'Feriado': 'bg-red-100 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-300 dark:border-red-800',
-  'Folga': 'bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300 dark:border-amber-800',
-  'Geral': 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-300 dark:border-emerald-800',
-  'Deadline': 'bg-purple-100 text-purple-700 border-purple-200 dark:bg-purple-900/30 dark:text-purple-300 dark:border-purple-800 shadow-sm'
-};
-
-const eventIcons: Record<EventType | 'Deadline', string> = {
-  'Reunião': 'groups',
-  'Feriado': 'flag',
-  'Folga': 'beach_access',
-  'Geral': 'event_available',
-  'Deadline': 'assignment_return'
-};
-
 export const Calendar: React.FC<CalendarProps> = ({ events, onAddEvent, tasks, userRole, onDeleteEvent }) => {
-  // Configurable bounds
-  const MIN_DATE = new Date(2026, 2, 1); // Março 2026
-  const MAX_DATE = new Date(2030, 11, 1); // Dezembro 2030
-
-  const [currentDate, setCurrentDate] = useState(() => {
-    const today = new Date();
-    // Start at current month if within bounds, else clamp
-    const currentMonth = new Date(today.getFullYear(), today.getMonth(), 1);
-    if (currentMonth < MIN_DATE) return MIN_DATE;
-    if (currentMonth > MAX_DATE) return MAX_DATE;
-    return currentMonth;
-  });
-  const [filters, setFilters] = useState({ tasks: true, events: true });
-  const [viewMode, setViewMode] = useState<'grid' | 'timeline'>('grid');
+  const [currentDate, setCurrentDate] = useState(new Date());
+  const [viewMode, setViewMode] = useState<'mês' | 'semana' | 'dia'>('mês');
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isTaskDetailOpen, setIsTaskDetailOpen] = useState(false);
-  const [selectedTask, setSelectedTask] = useState<Task | null>(null);
-  const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
-  const [isEventDetailOpen, setIsEventDetailOpen] = useState(false);
-
-  const [newEvent, setNewEvent] = useState({
-    title: '',
-    date: '',
-    type: 'Geral' as EventType,
-    description: ''
-  });
 
   const weekdays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
-  const calendarData = useMemo(() => {
-    const year = currentDate.getFullYear();
-    const month = currentDate.getMonth();
-
-    const firstDayOfMonth = new Date(year, month, 1).getDay();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const daysInPrevMonth = new Date(year, month, 0).getDate();
-
-    const days = [];
-
-    // Previous month days
-    for (let i = firstDayOfMonth - 1; i >= 0; i--) {
-      days.push({ day: daysInPrevMonth - i, month: 'prev', date: new Date(year, month - 1, daysInPrevMonth - i) });
-    }
-
-    // Current month days
-    for (let i = 1; i <= daysInMonth; i++) {
-      days.push({ day: i, month: 'current', date: new Date(year, month, i) });
-    }
-
-    // Next month days
-    const remaining = 42 - days.length;
-    for (let i = 1; i <= remaining; i++) {
-      days.push({ day: i, month: 'next', date: new Date(year, month + 1, i) });
-    }
-
-    return days;
-  }, [currentDate]);
-
-  const allItems = useMemo(() => {
-    const merged: any[] = [];
-
-    if (filters.events) {
-      merged.push(...events.map(e => ({ ...e, isTask: false })));
-    }
-
-    if (filters.tasks) {
-      merged.push(...tasks.map(t => ({
-        id: `task-${t.id}`,
-        title: `ENTREGA: ${t.title}`,
-        date: t.dueDate,
-        type: 'Deadline',
-        description: `Projeto: ${t.project} | Resp: ${t.responsible}`,
-        isTask: true,
-        responsible: t.responsible
-      })));
-    }
-
-    return merged.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-  }, [events, tasks, filters]);
-
-  const handleDateClick = (dateStr: string) => {
-    setNewEvent(prev => ({ ...prev, date: dateStr }));
-    setIsModalOpen(true);
-  };
-
-  const handleAddEvent = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const event: Omit<CalendarEvent, 'id'> = {
-      ...newEvent
-    };
-    try {
-      await onAddEvent(event);
-      setIsModalOpen(false);
-      setNewEvent({ title: '', date: '', type: 'Geral', description: '' });
-    } catch (err) {
-      alert('Erro ao agendar compromisso.');
-    }
-  };
-
   const changeMonth = (offset: number) => {
-    const newDate = new Date(currentDate.getFullYear(), currentDate.getMonth() + offset, 1);
-    if (newDate >= MIN_DATE && newDate <= MAX_DATE) {
-      setCurrentDate(newDate);
-    }
+    setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() + offset, 1));
   };
 
+  // ── Helper to calculate grid ──────────────────────────────────────────────
+  const firstDayOfMonth = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1).getDay();
+  const daysInMonth = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0).getDate();
+  const prevMonthLastDay = new Date(currentDate.getFullYear(), currentDate.getMonth(), 0).getDate();
+
+  // ── Mock Data for Fidelity (Zeroed) ──────────────────────────────────────
+  const milestones: any[] = [];
+  const teamMembers: any[] = [];
+
+  // ── Render ──────────────────────────────────────────────────────────────
   return (
-    <div className="flex flex-col h-full gap-6 pb-10 overflow-hidden">
-      {/* Header Fixo */}
-      <div className="shrink-0 flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
-        <div>
-          <h2 className="text-3xl font-black tracking-tight flex items-center gap-4">
-            {currentDate.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }).toUpperCase()}
-            <div className="flex gap-1">
-              <button 
-                onClick={() => changeMonth(-1)} 
-                disabled={currentDate <= MIN_DATE}
-                className="size-8 rounded-lg bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800 flex items-center justify-center hover:bg-gray-50 active:scale-95 transition-all disabled:opacity-30 disabled:cursor-not-allowed"
-              >
-                <span className="material-symbols-outlined text-sm">chevron_left</span>
-              </button>
-              <button 
-                onClick={() => changeMonth(1)} 
-                disabled={currentDate >= MAX_DATE}
-                className="size-8 rounded-lg bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800 flex items-center justify-center hover:bg-gray-50 active:scale-95 transition-all disabled:opacity-30 disabled:cursor-not-allowed"
-              >
-                <span className="material-symbols-outlined text-sm">chevron_right</span>
-              </button>
+    <div className="relative -m-6 lg:-m-10 min-h-screen bg-[#F8FAFC] dark:bg-background-dark">
+      
+      <div className="relative z-10 p-6 lg:p-10 flex flex-col lg:flex-row gap-8">
+        
+        {/* ── Main Calendar Column (75%) ────────────────────────────── */}
+        <div className="flex-1 space-y-8">
+          
+          {/* Header Section */}
+          <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
+            <div>
+              <h2 className="text-3xl font-display font-medium text-slate-900 dark:text-white tracking-tight">
+                Calendário de Projetos
+              </h2>
+              <p className="text-slate-500 dark:text-white/40 text-sm mt-1">
+                Gestão estratégica e cronograma de lançamentos.
+              </p>
             </div>
-          </h2>
-          <p className="text-text-sub text-sm">Eventos corporativos e prazos de projetos sincronizados.</p>
-        </div>
 
-        <div className="flex items-center gap-4">
-          {/* Filters */}
-          <div className="hidden md:flex items-center bg-gray-100/50 dark:bg-zinc-800/50 p-1.5 rounded-2xl gap-2">
-            <button
-              onClick={() => setFilters(f => ({ ...f, events: !f.events }))}
-              className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${filters.events ? 'bg-white dark:bg-zinc-800 text-primary shadow-sm' : 'text-text-sub opacity-50'}`}
-            >Eventos</button>
-            <button
-              onClick={() => setFilters(f => ({ ...f, tasks: !f.tasks }))}
-              className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${filters.tasks ? 'bg-white dark:bg-zinc-800 text-primary shadow-sm' : 'text-text-sub opacity-50'}`}
-            >Tarefas</button>
-          </div>
-
-          <div className="flex items-center gap-1 bg-white dark:bg-zinc-900 p-1 rounded-xl shadow-sm border border-gray-100 dark:border-zinc-800">
-            <button onClick={() => setViewMode('grid')} className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all ${viewMode === 'grid' ? 'bg-primary text-white' : 'text-text-sub'}`}>
-              <span className="material-symbols-outlined text-sm">calendar_view_month</span>
-            </button>
-            <button onClick={() => setViewMode('timeline')} className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all ${viewMode === 'timeline' ? 'bg-primary text-white' : 'text-text-sub'}`}>
-              <span className="material-symbols-outlined text-sm">reorder</span>
-            </button>
-          </div>
-
-          <button onClick={() => setIsModalOpen(true)} className="bg-primary text-white px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 shadow-lg">
-            <span className="material-symbols-outlined text-lg">add</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Área de Scroll */}
-      <div className="flex-1 overflow-y-auto custom-scrollbar pr-1">
-        {viewMode === 'grid' ? (
-          <div className="bg-white dark:bg-zinc-900 rounded-[2.5rem] border border-gray-100 dark:border-zinc-800 overflow-hidden shadow-xl mb-4">
-            <div className="grid grid-cols-7 border-b border-gray-100 dark:border-zinc-800 bg-gray-50/50 dark:bg-zinc-800/50">
-              {weekdays.map(day => (
-                <div key={day} className="py-4 px-4 text-[10px] font-black text-text-sub uppercase tracking-widest text-center">{day}</div>
-              ))}
-            </div>
-            <div className="grid grid-cols-7">
-              {calendarData.map((item, i) => {
-                const dateStr = item.date.toISOString().split('T')[0];
-                const dayItems = allItems.filter(e => e.date === dateStr);
-                const isToday = new Date().toDateString() === item.date.toDateString();
-                const isOffMonth = item.month !== 'current';
-
-                return (
-                  <div
-                    key={i}
-                    onClick={() => handleDateClick(dateStr)}
-                    className={`border-r border-b border-gray-100 dark:border-zinc-800 p-3 flex flex-col gap-2 min-h-[140px] transition-all cursor-pointer ${isOffMonth ? 'bg-gray-50/20 dark:bg-zinc-800/5 opacity-40' : 'hover:bg-primary/5'}`}
+            <div className="flex items-center gap-4">
+              <div className="bg-white dark:bg-white/5 p-1 rounded-xl flex items-center shadow-sm border border-gray-100 dark:border-white/10">
+                {['Mês', 'Semana', 'Dia'].map((mode) => (
+                  <button
+                    key={mode}
+                    onClick={() => setViewMode(mode.toLowerCase() as any)}
+                    className={`px-6 py-2 rounded-lg text-xs font-bold transition-all active:scale-95 ${viewMode === mode.toLowerCase() ? 'bg-primary text-white shadow-lg' : 'text-slate-500 dark:text-white/40'}`}
                   >
-                    <span className={`text-xs font-black size-7 flex items-center justify-center rounded-xl transition-all ${isToday ? 'bg-primary text-white shadow-lg rotate-3' : 'text-text-sub'}`}>
-                      {item.day}
+                    {mode}
+                  </button>
+                ))}
+              </div>
+
+              <button 
+                onClick={() => setIsModalOpen(true)}
+                className="flex items-center gap-2 px-6 py-2.5 bg-[#22C55E] dark:bg-[#00A3FF] text-white rounded-xl text-xs font-bold hover:scale-105 active:scale-95 transition-all shadow-lg shadow-blue-500/20"
+              >
+                <span className="material-symbols-outlined text-lg">add</span>
+                Novo Evento
+              </button>
+            </div>
+          </div>
+
+          {/* Calendar Grid Container */}
+          <div className="bg-white dark:bg-white/5 rounded-[32px] border border-gray-100 dark:border-white/5 overflow-hidden shadow-sm">
+            {/* Calendar Controls */}
+            <div className="p-8 flex items-center gap-6 border-b border-gray-50 dark:border-white/5">
+              <h3 className="text-xl font-display font-medium text-slate-800 dark:text-white capitalize">
+                {currentDate.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}
+              </h3>
+              <div className="flex gap-2">
+                <button 
+                  onClick={() => changeMonth(-1)}
+                  className="size-8 rounded-lg hover:bg-gray-100 dark:hover:bg-white/5 flex items-center justify-center transition-colors active:scale-90"
+                >
+                  <span className="material-symbols-outlined text-slate-400">chevron_left</span>
+                </button>
+                <button 
+                  onClick={() => changeMonth(1)}
+                  className="size-8 rounded-lg hover:bg-gray-100 dark:hover:bg-white/5 flex items-center justify-center transition-colors active:scale-90"
+                >
+                  <span className="material-symbols-outlined text-slate-400">chevron_right</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Grid */}
+            <div className="grid grid-cols-7">
+              {/* Day Labels */}
+              {weekdays.map(day => (
+                <div key={day} className="py-4 px-6 text-[11px] font-black text-slate-400 dark:text-white/20 uppercase tracking-widest text-center bg-slate-50/50 dark:bg-white/5 border-b border-r border-gray-100 dark:border-white/5">
+                  {day}
+                </div>
+              ))}
+
+              {/* Calendar Cells (42 cells to cover all possibilities) */}
+              {Array.from({ length: 42 }).map((_, i) => {
+                const dayNumber = i - firstDayOfMonth + 1;
+                const isCurrentMonth = dayNumber > 0 && dayNumber <= daysInMonth;
+                const displayDay = isCurrentMonth 
+                  ? dayNumber 
+                  : dayNumber <= 0 
+                    ? prevMonthLastDay + dayNumber 
+                    : dayNumber - daysInMonth;
+                
+                const dateToCheck = new Date(currentDate.getFullYear(), currentDate.getMonth(), dayNumber);
+                const isToday = new Date().toDateString() === dateToCheck.toDateString();
+                
+                return (
+                  <div key={i} className={`min-h-[140px] p-4 border-r border-b border-gray-50 dark:border-white/5 flex flex-col gap-2 transition-all hover:bg-slate-50/50 dark:hover:bg-white/10 cursor-pointer ${!isCurrentMonth ? 'opacity-20' : ''}`}>
+                    <span className={`text-xs font-bold ${isToday && isCurrentMonth ? 'size-7 bg-[#00A3FF] text-white flex items-center justify-center rounded-lg shadow-lg' : 'text-slate-400'}`}>
+                      {displayDay}
                     </span>
 
-                    <div className="flex flex-col gap-1.5">
-                      {dayItems.map((item, idx) => (
-                        <div
-                          key={idx}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (item.isTask) {
-                              // Find the original task object
-                              const taskId = item.id.replace('task-', '');
-                              const task = tasks.find(t => t.id === taskId);
-                              if (task) {
-                                setSelectedTask(task);
-                                setIsTaskDetailOpen(true);
-                              }
-                            } else {
-                              // It's an event
-                              setSelectedEvent(item);
-                              setIsEventDetailOpen(true);
-                            }
-                          }}
-                          className={`px-2 py-1.5 rounded-xl border-l-4 text-[9px] font-black transition-all hover:scale-105 cursor-pointer ${eventStyles[item.type as keyof typeof eventStyles]}`}
-                          title={item.description}
-                        >
-                          <div className="flex items-center gap-1.5">
-                            <span className="material-symbols-outlined text-[12px]">{eventIcons[item.type as keyof typeof eventStyles]}</span>
-                            <span className="truncate">{item.isTask ? item.title.replace('ENTREGA: ', '') : item.title}</span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                    {/* Real Events Mapping */}
+                    {isCurrentMonth && events.filter(e => {
+                      const eventDate = new Date(e.date);
+                      return eventDate.getDate() === dayNumber && 
+                             eventDate.getMonth() === currentDate.getMonth() &&
+                             eventDate.getFullYear() === currentDate.getFullYear();
+                    }).map((event, idx) => (
+                      <div key={idx} className="px-2 py-1.5 bg-blue-100 dark:bg-blue-500/20 text-blue-600 dark:text-blue-300 text-[9px] font-black rounded-lg border border-blue-200 dark:border-blue-500/30 truncate">
+                        {event.title}
+                      </div>
+                    ))}
                   </div>
                 );
               })}
             </div>
           </div>
-        ) : (
-          <div className="flex flex-col gap-4 pl-10 relative before:absolute before:left-5 before:top-0 before:bottom-0 before:w-0.5 before:bg-gray-100 dark:before:bg-zinc-800">
-            {allItems.map((item, idx) => (
-              <div key={idx} className="relative group">
-                <div className={`absolute -left-[30px] top-1/2 -translate-y-1/2 size-5 rounded-full border-4 border-white dark:border-zinc-950 z-10 transition-all group-hover:scale-125 ${item.type === 'Deadline' ? 'bg-purple-500 animate-pulse' :
-                  item.type === 'Reunião' ? 'bg-blue-500' :
-                    item.type === 'Feriado' ? 'bg-red-500' : 'bg-emerald-500'
-                  }`}></div>
+        </div>
 
-                <div
-                  className="bg-white dark:bg-zinc-900 p-6 rounded-[2rem] border border-gray-100 dark:border-zinc-800 shadow-sm hover:shadow-xl hover:border-primary/20 transition-all flex justify-between items-center group/card cursor-pointer"
-                  onClick={() => {
-                    if (item.isTask) {
-                      const taskId = item.id.replace('task-', '');
-                      const task = tasks.find(t => t.id === taskId);
-                      if (task) {
-                        setSelectedTask(task);
-                        setIsTaskDetailOpen(true);
-                      }
-                    } else {
-                      setSelectedEvent(item);
-                      setIsEventDetailOpen(true);
-                    }
-                  }}
-                >
-                  <div className="flex-1">
-                    <div className="flex items-center gap-3 mb-2">
-                      <span className="text-[10px] font-black uppercase text-primary bg-primary/10 px-2 py-0.5 rounded-lg">
-                        {new Date(item.date).toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' })}
-                      </span>
-                      <span className={`px-2 py-0.5 rounded-lg text-[8px] font-black uppercase ${eventStyles[item.type as keyof typeof eventStyles]}`}>
-                        {item.type}
-                      </span>
-                    </div>
-                    <h4 className="text-base font-black group-hover/card:text-primary transition-colors">{item.title}</h4>
-                    <p className="text-xs text-text-sub mt-2 font-medium">{item.description}</p>
-                    {!item.isTask && item.creatorName && (
-                      <p className="text-[10px] text-text-sub mt-2 font-bold uppercase tracking-wider flex items-center gap-1">
-                        <span className="material-symbols-outlined text-[10px]">person</span>
-                        Por: {item.creatorName}
-                      </p>
-                    )}
+        {/* ── Sidebar Widgets (25%) ─────────────────────────────────── */}
+        <div className="lg:w-80 space-y-6">
+          
+          {/* Próximos Marcos Widget */}
+          <div className={`${glassCard} space-y-6`}>
+            <div className="flex items-center gap-3 text-[#00A3FF]">
+              <span className="material-symbols-outlined">bolt</span>
+              <h4 className="text-xs font-black uppercase tracking-widest">Próximos Marcos</h4>
+            </div>
+            <div className="space-y-6">
+              {milestones.length > 0 ? milestones.map((m, i) => (
+                <div key={i} className="flex items-start gap-4 group">
+                  <div className={`size-10 ${m.color} rounded-xl flex items-center justify-center text-white shadow-lg`}>
+                    <span className="material-symbols-outlined text-xl">{m.icon}</span>
                   </div>
-                  {item.isTask && (
-                    <div className="flex flex-col items-end gap-2 ml-4">
-                      <span className="text-[9px] font-black text-text-sub uppercase tracking-wider">Responsável</span>
-                      <div className="size-10 rounded-2xl bg-primary text-white flex items-center justify-center font-black text-sm shadow-lg shadow-primary/20 rotate-3 transition-transform group-hover/card:rotate-0">
-                        {item.responsible[0]}
-                      </div>
-                    </div>
-                  )}
+                  <div>
+                    <h5 className="text-sm font-bold text-slate-800 dark:text-white group-hover:text-primary transition-colors">{m.title}</h5>
+                    <p className="text-[10px] text-slate-400 mt-1 uppercase font-bold tracking-wider">{m.time}</p>
+                  </div>
                 </div>
-              </div>
-            ))}
+              )) : (
+                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest text-center py-4 opacity-50">Nenhum marco agendado</p>
+              )}
+            </div>
           </div>
-        )}
+
+          {/* Equipe Ativa Widget */}
+          <div className={`${glassCard} space-y-6`}>
+            <h4 className="text-xs font-black uppercase tracking-widest text-slate-400">Equipe Ativa</h4>
+            <div className="space-y-4">
+              {teamMembers.length > 0 ? teamMembers.map((m, i) => (
+                <div key={i} className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 dark:bg-white/5 border border-gray-100 dark:border-white/5">
+                  <div className="flex items-center gap-3">
+                    <div className="relative">
+                      <img src={m.avatar} className="size-8 rounded-full border-2 border-white dark:border-background-dark" alt="" />
+                      <span className="absolute bottom-0 right-0 size-2.5 bg-emerald-500 border-2 border-white dark:border-background-dark rounded-full" />
+                    </div>
+                    <span className="text-sm font-bold text-slate-800 dark:text-white">{m.name}</span>
+                  </div>
+                  <span className="px-2 py-0.5 bg-slate-200 dark:bg-white/10 text-[8px] font-black rounded uppercase text-slate-500 dark:text-white/40 tracking-widest">
+                    {m.role}
+                  </span>
+                </div>
+              )) : (
+                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest text-center py-4 opacity-50">Nenhum membro ativo</p>
+              )}
+            </div>
+
+            {/* Capacity Bar */}
+            <div className="space-y-3 pt-4 border-t border-gray-100 dark:border-white/5">
+              <div className="flex justify-between items-center text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                <span>Capacidade de Entrega</span>
+              </div>
+              <div className="h-1.5 w-full bg-slate-100 dark:bg-white/10 rounded-full overflow-hidden">
+                <div className="h-full bg-gradient-to-r from-blue-400 to-[#00A3FF] rounded-full shadow-[0_0_8px_rgba(0,163,255,0.4)]" style={{ width: '0%' }} />
+              </div>
+              <div className="flex justify-between text-[9px] font-bold text-slate-400 uppercase">
+                <span>0% Utilizado</span>
+                <span>0 Projetos</span>
+              </div>
+            </div>
+          </div>
+
+
+        </div>
+
       </div>
 
-      {/* MODAL: Novo Agendamento */}
+      {/* Modal: Novo Evento */}
       {isModalOpen && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setIsModalOpen(false)}></div>
-          <form onSubmit={handleAddEvent} className="relative bg-white dark:bg-zinc-900 w-full max-w-md rounded-3xl p-8 flex flex-col gap-6">
-            <h3 className="text-xl font-black flex items-center gap-2">Agendar Compromisso</h3>
-            <div className="space-y-4">
-              <input required className="w-full bg-gray-50 dark:bg-zinc-800 border-none rounded-xl p-3 text-sm" placeholder="Título" value={newEvent.title} onChange={e => setNewEvent({ ...newEvent, title: e.target.value })} />
-              <div className="grid grid-cols-2 gap-4">
-                <select className="bg-gray-50 dark:bg-zinc-800 border-none rounded-xl p-3 text-sm" value={newEvent.type} onChange={e => setNewEvent({ ...newEvent, type: e.target.value as EventType })}>
-                  <option>Reunião</option><option>Feriado</option><option>Folga</option><option>Geral</option>
-                </select>
-                <input required type="date" className="bg-gray-50 dark:bg-zinc-800 border-none rounded-xl p-3 text-sm" value={newEvent.date} onChange={e => setNewEvent({ ...newEvent, date: e.target.value })} />
-              </div>
-              <textarea className="w-full bg-gray-50 dark:bg-zinc-800 border-none rounded-xl p-3 text-sm" rows={3} placeholder="Descrição (opcional)" value={newEvent.description} onChange={e => setNewEvent({ ...newEvent, description: e.target.value })} />
-            </div>
-            <button type="submit" className="bg-primary text-white px-6 py-3 rounded-xl font-bold">Adicionar</button>
-          </form>
-        </div>
-      )}
-
-      {/* MODAL: Detalhes da Tarefa */}
-      {isTaskDetailOpen && selectedTask && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setIsTaskDetailOpen(false)}></div>
-          <div className="relative bg-white dark:bg-zinc-900 w-full max-w-2xl rounded-3xl p-8 flex flex-col gap-6 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-start justify-between">
-              <div>
-                <h3 className="text-2xl font-black flex items-center gap-3">
-                  <span className="material-symbols-outlined text-purple-500">assignment_return</span>
-                  {selectedTask.title}
-                </h3>
-                <p className="text-text-sub text-sm mt-1">Projeto: {selectedTask.project}</p>
-              </div>
-              <button onClick={() => setIsTaskDetailOpen(false)} className="size-10 rounded-xl hover:bg-gray-100 dark:hover:bg-zinc-800 flex items-center justify-center transition-colors">
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-md" onClick={() => setIsModalOpen(false)}></div>
+          <div className={`${glass} w-full max-w-md rounded-[32px] p-8 flex flex-col gap-6 shadow-2xl relative animate-in fade-in zoom-in duration-300`}>
+            <div className="flex justify-between items-center">
+              <h3 className="text-2xl font-display font-medium dark:text-white">Agendar Evento</h3>
+              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-red-500 transition-colors">
                 <span className="material-symbols-outlined">close</span>
               </button>
             </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="bg-gray-50 dark:bg-zinc-800 rounded-2xl p-4">
-                <span className="text-[10px] font-black uppercase tracking-widest text-text-sub">Status</span>
-                <p className="text-lg font-bold mt-1">{selectedTask.status}</p>
+            <div className="space-y-4">
+              <input className="w-full bg-slate-50 dark:bg-white/5 border border-gray-100 dark:border-white/10 rounded-xl p-4 text-sm dark:text-white" placeholder="Título do Evento" />
+              <div className="grid grid-cols-2 gap-4">
+                <input type="date" className="w-full bg-slate-50 dark:bg-white/5 border border-gray-100 dark:border-white/10 rounded-xl p-4 text-sm dark:text-white" />
+                <select className="w-full bg-slate-50 dark:bg-white/5 border border-gray-100 dark:border-white/10 rounded-xl p-4 text-sm dark:text-white">
+                  <option>Reunião</option>
+                  <option>Lançamento</option>
+                  <option>Workshop</option>
+                </select>
               </div>
-              <div className="bg-gray-50 dark:bg-zinc-800 rounded-2xl p-4">
-                <span className="text-[10px] font-black uppercase tracking-widest text-text-sub">Prioridade</span>
-                <p className="text-lg font-bold mt-1">{selectedTask.priority}</p>
-              </div>
-              <div className="bg-gray-50 dark:bg-zinc-800 rounded-2xl p-4">
-                <span className="text-[10px] font-black uppercase tracking-widest text-text-sub">Responsável</span>
-                <p className="text-lg font-bold mt-1">{selectedTask.responsible}</p>
-              </div>
-              <div className="bg-gray-50 dark:bg-zinc-800 rounded-2xl p-4">
-                <span className="text-[10px] font-black uppercase tracking-widest text-text-sub">Prazo</span>
-                <p className="text-lg font-bold mt-1">{new Date(selectedTask.dueDate).toLocaleDateString('pt-BR')}</p>
-              </div>
+              <textarea className="w-full bg-slate-50 dark:bg-white/5 border border-gray-100 dark:border-white/10 rounded-xl p-4 text-sm dark:text-white" rows={3} placeholder="Descrição curta..." />
             </div>
-
-            {selectedTask.objectives && selectedTask.objectives.length > 0 && (
-              <div>
-                <h4 className="text-sm font-black uppercase tracking-widest text-text-sub mb-3">Objetivos</h4>
-                <div className="space-y-2">
-                  {selectedTask.objectives.map((obj, idx) => (
-                    <div key={idx} className="flex items-start gap-3 bg-gray-50 dark:bg-zinc-800 rounded-xl p-3">
-                      <span className={`material-symbols-outlined text-sm ${obj.completed ? 'text-green-500' : 'text-gray-400'}`}>
-                        {obj.completed ? 'check_circle' : 'radio_button_unchecked'}
-                      </span>
-                      <span className={`text-sm ${obj.completed ? 'line-through text-text-sub' : ''}`}>{obj.text}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {selectedTask.completionReport && (
-              <div>
-                <h4 className="text-sm font-black uppercase tracking-widest text-text-sub mb-2">Relatório de Conclusão</h4>
-                <p className="text-sm bg-gray-50 dark:bg-zinc-800 rounded-xl p-4">{selectedTask.completionReport}</p>
-              </div>
-            )}
-
-            {selectedTask.managerFeedback && (
-              <div>
-                <h4 className="text-sm font-black uppercase tracking-widest text-text-sub mb-2">Feedback do Gestor</h4>
-                <p className="text-sm bg-gray-50 dark:bg-zinc-800 rounded-xl p-4">{selectedTask.managerFeedback}</p>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-      {/* MODAL: Detalhes do Evento */}
-      {isEventDetailOpen && selectedEvent && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setIsEventDetailOpen(false)}></div>
-          <div className="relative bg-white dark:bg-zinc-900 w-full max-w-lg rounded-3xl p-8 flex flex-col gap-6 shadow-2xl animate-in fade-in zoom-in duration-200">
-            <div className="flex items-start justify-between">
-              <div className="flex flex-col gap-2">
-                <span className={`self-start px-3 py-1 rounded-xl text-[10px] font-black uppercase tracking-widest ${eventStyles[selectedEvent.type as keyof typeof eventStyles]}`}>
-                  {selectedEvent.type}
-                </span>
-                <h3 className="text-2xl font-black">{selectedEvent.title}</h3>
-              </div>
-              <div className="flex items-center gap-2">
-                {onDeleteEvent && (userRole === 'Gestor de Projectos' || userRole === 'Admin' || selectedEvent.creatorName === 'Me' || true) && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      if (window.confirm('Tem certeza que deseja excluir este evento?')) {
-                        await onDeleteEvent(selectedEvent.id);
-                        setIsEventDetailOpen(false);
-                      }
-                    }}
-                    className="size-10 rounded-xl hover:bg-red-50 text-red-500 flex items-center justify-center transition-colors"
-                    title="Excluir Evento"
-                  >
-                    <span className="material-symbols-outlined">delete</span>
-                  </button>
-                )}
-                <button type="button" onClick={() => setIsEventDetailOpen(false)} className="size-10 rounded-xl hover:bg-gray-100 dark:hover:bg-zinc-800 flex items-center justify-center transition-colors">
-                  <span className="material-symbols-outlined">close</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="bg-gray-50 dark:bg-zinc-800 rounded-2xl p-4">
-                <p className="text-[10px] font-black uppercase tracking-widest text-text-sub block mb-1">Data</p>
-                <div className="flex items-center gap-2 font-bold text-sm">
-                  <span className="material-symbols-outlined text-primary text-sm">event</span>
-                  {new Date(selectedEvent.date).toLocaleDateString('pt-BR', { dateStyle: 'full' })}
-                </div>
-              </div>
-              <div className="bg-gray-50 dark:bg-zinc-800 rounded-2xl p-4">
-                <p className="text-[10px] font-black uppercase tracking-widest text-text-sub block mb-1">Agendado Por</p>
-                <div className="flex items-center gap-2 font-bold text-sm">
-                  <span className="material-symbols-outlined text-primary text-sm">person</span>
-                  {selectedEvent.creatorName || 'Sistema'}
-                </div>
-              </div>
-            </div>
-
-            {selectedEvent.description && (
-              <div className="bg-gray-50 dark:bg-zinc-800 rounded-2xl p-4">
-                <p className="text-[10px] font-black uppercase tracking-widest text-text-sub block mb-2">Descrição</p>
-                <p className="text-sm leading-relaxed">{selectedEvent.description}</p>
-              </div>
-            )}
+            <button className="w-full py-4 bg-primary text-white rounded-xl font-bold text-sm shadow-xl hover:scale-[1.02] active:scale-95 transition-all">
+              Criar no Calendário
+            </button>
           </div>
         </div>
       )}

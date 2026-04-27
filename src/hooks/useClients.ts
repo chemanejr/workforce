@@ -15,6 +15,7 @@ export const useClients = () => {
             if (mounted && session) {
                 fetchClients();
             } else {
+                setClients([]);
                 setLoading(false);
             }
         };
@@ -79,15 +80,21 @@ export const useClients = () => {
 
     const createClient = async (client: Omit<Client, 'id'>) => {
         try {
+            const { data: { user } } = await supabase.auth.getUser();
+
+            if (!user) {
+                const newClient: Client = {
+                    ...client,
+                    id: Math.random().toString(36).substr(2, 9),
+                    initials: client.name.split(' ').map((n: string) => n[0]).join('').toUpperCase().substring(0, 2)
+                };
+                setClients(prev => [newClient, ...prev]);
+                return;
+            }
+
             let responsible_id = null;
-
             if (client.responsible) {
-                const { data: users } = await supabase
-                    .from('users')
-                    .select('id')
-                    .eq('name', client.responsible)
-                    .single();
-
+                const { data: users } = await supabase.from('users').select('id').eq('name', client.responsible).single();
                 responsible_id = users?.id;
             }
 
@@ -114,7 +121,6 @@ export const useClients = () => {
                 .single();
 
             if (insertError) throw insertError;
-
             await fetchClients();
             return data;
         } catch (err: any) {
@@ -125,18 +131,18 @@ export const useClients = () => {
 
     const updateClient = async (id: string, updates: Partial<Client>) => {
         try {
-            let responsible_id = undefined;
+            const { data: { user } } = await supabase.auth.getUser();
+            if (!user) {
+                setClients(prev => prev.map(c => c.id === id ? { ...c, ...updates } : c));
+                return;
+            }
 
+            let responsible_id = undefined;
             if (updates.responsible !== undefined) {
                 if (updates.responsible === '') {
                     responsible_id = null;
                 } else {
-                    const { data: users } = await supabase
-                        .from('users')
-                        .select('id')
-                        .eq('name', updates.responsible)
-                        .single();
-
+                    const { data: users } = await supabase.from('users').select('id').eq('name', updates.responsible).single();
                     responsible_id = users?.id || null;
                 }
             }
@@ -163,7 +169,6 @@ export const useClients = () => {
                 .eq('id', id);
 
             if (updateError) throw updateError;
-
             await fetchClients();
         } catch (err: any) {
             console.error('Error updating client:', err);
@@ -173,13 +178,14 @@ export const useClients = () => {
 
     const deleteClient = async (id: string) => {
         try {
-            const { error: deleteError } = await supabase
-                .from('clients')
-                .delete()
-                .eq('id', id);
+            const { data: { user } } = await supabase.auth.getUser();
+            if (!user) {
+                setClients(prev => prev.filter(c => c.id !== id));
+                return;
+            }
 
+            const { error: deleteError } = await supabase.from('clients').delete().eq('id', id);
             if (deleteError) throw deleteError;
-
             await fetchClients();
         } catch (err: any) {
             console.error('Error deleting client:', err);
@@ -187,13 +193,6 @@ export const useClients = () => {
         }
     };
 
-    return {
-        clients,
-        loading,
-        error,
-        createClient,
-        updateClient,
-        deleteClient,
-        refetch: fetchClients
-    };
+    return { clients, loading, error, createClient, updateClient, deleteClient, refetch: fetchClients };
 };
+

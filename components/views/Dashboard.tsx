@@ -1,335 +1,376 @@
-
-import React, { useState, useEffect, useMemo } from 'react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area, LineChart, Line } from 'recharts';
-import { getProjectInsights } from '../../services/geminiService';
+import React, { useMemo } from 'react';
+import {
+  BarChart, Bar, XAxis, YAxis, CartesianGrid,
+  Tooltip, ResponsiveContainer,
+} from 'recharts';
 import { useTasks } from '../../src/hooks/useTasks';
-import { useTransactions } from '../../src/hooks/useTransactions';
 import { useClients } from '../../src/hooks/useClients';
+import { View } from '../../types';
 
-const COLORS = ['#0056b3', '#078836', '#eab308', '#cf4444', '#6366f1'];
+// ── Glassmorphism Tokens (Adaptive) ───────────────────────────────────────
+const glass =
+  'bg-white/60 dark:bg-white/10 backdrop-blur-xl border border-white/80 dark:border-white/10 ' +
+  'shadow-[0_8px_32px_rgba(0,63,136,0.08)] dark:shadow-[0_8px_32px_rgba(0,0,0,0.35)] ' +
+  'hover:bg-white/70 dark:hover:bg-white/15 transition-all duration-300';
 
-// Mock Data for Tabs
-const productivityData = [
-  { name: 'Seg', concluidas: 12, pendentes: 4 },
-  { name: 'Ter', concluidas: 18, pendentes: 2 },
-  { name: 'Qua', concluidas: 15, pendentes: 6 },
-  { name: 'Qui', concluidas: 22, pendentes: 3 },
-  { name: 'Sex', concluidas: 20, pendentes: 5 },
+const glassStrong =
+  'bg-white/80 dark:bg-white/5 backdrop-blur-2xl border border-white dark:border-white/10 ' +
+  'shadow-[0_8px_40px_rgba(0,63,136,0.10)] dark:shadow-[0_8px_40px_rgba(0,0,0,0.4)] ' +
+  'transition-all duration-300';
+
+// ── Static Data ───────────────────────────────────────────────────────────
+const reachData = [
+  { name: 'SEG', pago: 0, organico: 0 },
+  { name: 'TER', pago: 0, organico: 0 },
+  { name: 'QUA', pago: 0, organico: 0 },
+  { name: 'QUI', pago: 0, organico: 0 },
+  { name: 'SEX', pago: 0, organico: 0 },
+  { name: 'SAB', pago: 0, organico: 0 },
 ];
 
-const salesFunnelData = [
-  { name: 'Novo Lead', value: 45, fill: '#64748b' },
-  { name: 'Contacto', value: 32, fill: '#3b82f6' },
-  { name: 'Proposta', value: 18, fill: '#6366f1' },
-  { name: 'Consultoria', value: 12, fill: '#a855f7' },
-  { name: 'Cliente', value: 8, fill: '#22c55e' },
-];
+const pipelineRows: any[] = [];
 
-const financeData = [
-  { name: 'Jan', receita: 450000, despesa: 320000 },
-  { name: 'Fev', receita: 520000, despesa: 310000 },
-  { name: 'Mar', receita: 480000, despesa: 340000 },
-  { name: 'Abr', receita: 610000, despesa: 380000 },
-];
+export const Dashboard: React.FC<{ setView?: (view: View) => void }> = ({ setView }) => {
+  const { tasks, createTask } = useTasks();
+  const { clients, createClient } = useClients();
+  const [isQuickAddOpen, setIsQuickAddOpen] = React.useState(false);
+  const [activeModal, setActiveModal] = React.useState<'task' | 'lead' | null>(null);
 
-export const Dashboard: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'productivity' | 'finance' | 'pipeline'>('productivity');
-  const [aiInsight, setAiInsight] = useState<string | null>(null);
-  const [loadingAi, setLoadingAi] = useState(false);
+  // Form States
+  const [taskForm, setTaskForm] = React.useState({ title: '', project: '', priority: 'Media', dueDate: '' });
+  const [leadForm, setLeadForm] = React.useState({ name: '', email: '', phone: '', provenance: 'Google' });
 
-  // Hooks for Real Data
-  const { tasks } = useTasks();
-  const { transactions } = useTransactions();
-  const { clients } = useClients();
+  const stats = [
+    { label: 'ALCANCE TOTAL',  value: '0',                          trend: '0%', icon: 'trending_up', progress: 0, up: true,  accent: '#003F88' },
+    { label: 'NOVOS LEADS',    value: String(clients.length),       trend: '0%', icon: 'groups',      progress: 0, up: true,  accent: '#00B4D8' },
+    { label: 'TAXA DE CLIQUE', value: '0%',                         trend: '0%',  icon: 'ads_click',   progress: 0, up: false, accent: '#f97316' },
+    { label: 'ROI MÉDIO',      value: '0%',                         trend: '0%', icon: 'payments',    progress: 0, up: true,  accent: '#22c55e' },
+  ];
 
-  // 1. Calculate Productivity KPIs
-  const productivityStats = useMemo(() => {
-    const total = tasks.length;
-    const completed = tasks.filter(t => t.status === 'Done').length;
-    const pending = total - completed;
-    const efficiency = total > 0 ? Math.round((completed / total) * 100) : 0;
+  const criticalTasks = useMemo(
+    () => tasks.filter(t => t.status !== 'Done')
+               .sort(a => (a.priority === 'Critica' ? -1 : 1))
+               .slice(0, 3),
+    [tasks],
+  );
 
-    // Group by day for chart (Last 5 days)
-    const chartData = [];
-    const days = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
-    for (let i = 4; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const dayName = days[d.getDay()];
-      const dateStr = d.toISOString().split('T')[0];
-
-      const tasksOnDay = tasks.filter(t => t.endDate?.startsWith(dateStr) || t.startDate?.startsWith(dateStr));
-      const done = tasksOnDay.filter(t => t.status === 'Done').length;
-
-      chartData.push({
-        name: dayName,
-        concluidas: done,
-        pendentes: tasksOnDay.length - done
-      });
-    }
-
-    return { total, completed, efficiency, chartData };
-  }, [tasks]);
-
-  // 2. Calculate Finance KPIs
-  const financeStats = useMemo(() => {
-    const income = transactions.filter(t => t.type === 'income' && t.status === 'Recebido').reduce((acc, t) => acc + t.val, 0);
-    const expense = transactions.filter(t => t.type === 'expense' && t.status === 'Pago').reduce((acc, t) => acc + t.val, 0);
-    const margin = income > 0 ? Math.round(((income - expense) / income) * 100) : 0;
-
-    // Mock monthly data based on current totals (spread over 4 months for demo feel if only 1 month data exists)
-    // In production this would group by actual transaction dates
-    const chartData = [
-      { name: 'Out', receita: income * 0.7, despesa: expense * 0.8 },
-      { name: 'Nov', receita: income * 0.8, despesa: expense * 0.7 },
-      { name: 'Dez', receita: income * 0.5, despesa: expense * 0.6 },
-      { name: 'Jan', receita: income, despesa: expense },
-    ];
-
-    return { income, expense, margin, chartData };
-  }, [transactions]);
-
-  // 3. Calculate Pipeline KPIs
-  const pipelineStats = useMemo(() => {
-    const total = clients.length;
-    const converted = clients.filter(c => c.status === 'Convertido').length;
-    const conversionRate = total > 0 ? ((converted / total) * 100).toFixed(1) : '0.0';
-    const openValue = 0; // If clients had value field, sum it here
-
-    const funnelMap: Record<string, number> = {};
-    clients.forEach(c => {
-      funnelMap[c.status] = (funnelMap[c.status] || 0) + 1;
+  const handleCreateTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await createTask({
+      title: taskForm.title,
+      project: taskForm.project,
+      status: 'ToDo',
+      priority: taskForm.priority as any,
+      startDate: new Date().toISOString().split('T')[0],
+      dueDate: taskForm.dueDate,
+      objectives: []
     });
-
-    const chartData = [
-      { name: 'Novo Lead', value: funnelMap['Novo Lead'] || 0, fill: '#64748b' },
-      { name: 'Contacto', value: funnelMap['Em Contacto'] || 0, fill: '#3b82f6' },
-      { name: 'Proposta', value: funnelMap['Proposta Enviada'] || 0, fill: '#6366f1' },
-      { name: 'Consultoria', value: funnelMap['Consultoria Marcada'] || 0, fill: '#a855f7' },
-      { name: 'Cliente', value: funnelMap['Convertido'] || 0, fill: '#22c55e' },
-    ].filter(item => item.value > 0); // Only show active stages
-
-    return { total, conversionRate, openValue, chartData };
-  }, [clients]);
-
-
-  const fetchInsights = async () => {
-    setLoadingAi(true);
-    const context = activeTab === 'productivity' ? 'produtividade da equipe e tarefas' :
-      activeTab === 'finance' ? 'saúde financeira e margens' : 'pipeline de vendas e conversão';
-    const insight = await getProjectInsights({ tab: activeTab, context });
-    setAiInsight(insight);
-    setLoadingAi(false);
+    setActiveModal(null);
+    setIsQuickAddOpen(false);
   };
 
-  useEffect(() => {
-    fetchInsights();
-  }, [activeTab]);
-
-  const renderKPIs = () => {
-    switch (activeTab) {
-      case 'productivity':
-        return [
-          { label: 'Eficiência Global', value: `${productivityStats.efficiency}%`, trend: '+4%', icon: 'bolt', color: 'text-amber-600', bg: 'bg-amber-50' },
-          { label: 'Tarefas Concluídas', value: productivityStats.completed.toString(), trend: '+12', icon: 'task_alt', color: 'text-green-600', bg: 'bg-green-50' },
-          { label: 'Tarefas Totais', value: productivityStats.total.toString(), trend: 'Estável', icon: 'list', color: 'text-primary', bg: 'bg-primary-light' },
-          { label: 'Membros Ativos', value: 'N/A', trend: 'Estável', icon: 'group', color: 'text-purple-600', bg: 'bg-purple-50' },
-        ];
-      case 'finance':
-        return [
-          { label: 'Receita Bruta', value: `MT ${(financeStats.income / 1000).toFixed(1)}k`, trend: '+15%', icon: 'payments', color: 'text-green-600', bg: 'bg-green-50' },
-          { label: 'Despesas', value: `MT ${(financeStats.expense / 1000).toFixed(1)}k`, trend: '-5%', icon: 'trending_down', color: 'text-red-600', bg: 'bg-red-50' },
-          { label: 'Margem Líquida', value: `${financeStats.margin}%`, trend: '+2%', icon: 'pie_chart', color: 'text-amber-600', bg: 'bg-amber-50' },
-        ];
-      case 'pipeline':
-        return [
-          { label: 'Leads Totais', value: pipelineStats.total.toString(), trend: '+12', icon: 'person_search', color: 'text-blue-600', bg: 'bg-blue-50' },
-          { label: 'Taxa de Conversão', value: `${pipelineStats.conversionRate}%`, trend: '+4%', icon: 'bolt', color: 'text-purple-600', bg: 'bg-purple-50' },
-          { label: 'Novos Leads', value: (pipelineStats.chartData.find(d => d.name === 'Novo Lead')?.value || 0).toString(), trend: '+1', icon: 'fiber_new', color: 'text-indigo-600', bg: 'bg-indigo-50' },
-          { label: 'Ciclo de Venda', value: '14 dias', trend: '-2 dias', icon: 'reprography', color: 'text-orange-600', bg: 'bg-orange-50' },
-        ];
-    }
+  const handleCreateLead = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await createClient({
+      name: leadForm.name,
+      email: leadForm.email,
+      phone: leadForm.phone,
+      status: 'Novo Lead',
+      provenance: leadForm.provenance,
+      services: [],
+      location: ''
+    } as any);
+    setActiveModal(null);
+    setIsQuickAddOpen(false);
   };
 
   return (
-    <div className="flex flex-col gap-6 lg:gap-8 pb-10">
-      {/* Tab Navigation */}
-      <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4 border-b border-gray-100 dark:border-zinc-800/50 pb-4">
-        <div className="flex overflow-x-auto w-full xl:w-auto no-scrollbar bg-gray-100/50 dark:bg-zinc-900/50 p-1 rounded-2xl">
-          {[
-            { id: 'productivity', label: 'Produtividade', icon: 'analytics' },
-            { id: 'finance', label: 'Financeiro', icon: 'monetization_on' },
-            { id: 'pipeline', label: 'Pipeline', icon: 'filter_alt' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
-              className={`flex items-center gap-2 px-4 lg:px-6 py-2.5 rounded-xl text-[10px] lg:text-xs font-black uppercase tracking-wider transition-all whitespace-nowrap ${activeTab === tab.id
-                ? 'bg-white dark:bg-zinc-800 text-primary shadow-sm'
-                : 'text-text-sub hover:text-text-main'
-                }`}
-            >
-              <span className="material-symbols-outlined text-lg">{tab.icon}</span>
-              {tab.label}
-            </button>
-          ))}
-        </div>
-        <p className="text-[10px] font-bold text-text-sub uppercase tracking-widest px-2">Sincronizado: Agora mesmo</p>
+    <div className="relative -m-6 lg:-m-10 min-h-screen overflow-hidden bg-gradient-to-br from-[#f0f6ff] via-white to-[#eaf5fb] dark:bg-none dark:bg-background-dark">
+      
+      {/* Ambient background blobs */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="absolute -top-24 -left-24 w-[500px] h-[500px] bg-blue-400/10 dark:bg-primary/5 rounded-full blur-[120px]" />
+        <div className="absolute top-1/2 right-0 w-80 h-80 bg-cyan-400/10 dark:bg-secondary/5 rounded-full blur-[100px]" />
+        <div className="absolute bottom-0 left-1/4 w-96 h-96 bg-purple-400/5 dark:bg-primary/5 rounded-full blur-[110px]" />
       </div>
 
-      {/* Dynamic KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6">
-        {renderKPIs().map((kpi, idx) => (
-          <div key={idx} className="bg-white dark:bg-zinc-900 p-6 rounded-2xl border border-gray-100 dark:border-zinc-800/50 shadow-sm hover:shadow-md transition-all group overflow-hidden relative">
-            <div className="absolute top-0 right-0 size-24 bg-current opacity-[0.03] -mr-8 -mt-8 rounded-full transition-transform group-hover:scale-110"></div>
-            <div className="flex justify-between items-start mb-4 relative z-10">
-              <span className="text-text-sub text-[10px] font-black uppercase tracking-widest">{kpi.label}</span>
-              <div className={`p-2 rounded-lg ${kpi.bg} ${kpi.color}`}>
-                <span className="material-symbols-outlined text-lg">{kpi.icon}</span>
-              </div>
-            </div>
-            <h3 className="text-2xl lg:text-3xl font-black relative z-10">{kpi.value}</h3>
-            <p className={`${kpi.color} text-[10px] font-black mt-1 uppercase relative z-10`}>
-              {kpi.trend} <span className="text-text-sub font-medium ml-1">vs anterior</span>
+      {/* Main Content Area */}
+      <div className="relative z-10 space-y-8 p-6 lg:p-10 pb-28">
+
+        {/* ── Header ─────────────────────────────────────────────── */}
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
+          <div>
+            <h2 className="text-3xl font-display font-medium text-slate-900 dark:text-white tracking-tight">
+              Painel de Desempenho
+            </h2>
+            <p className="text-slate-500 dark:text-white/50 text-sm mt-1">
+              Visão geral das métricas operacionais e ROI de campanhas.
             </p>
           </div>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        {/* Primary Chart Area */}
-        <div className="xl:col-span-8 bg-white dark:bg-zinc-900 p-6 lg:p-8 rounded-3xl border border-gray-100 dark:border-zinc-800/50 shadow-sm">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-10">
-            <div>
-              <h4 className="font-black text-xs uppercase tracking-widest text-text-sub flex items-center gap-2">
-                <span className="size-2 bg-primary rounded-full animate-pulse"></span>
-                Análise Evolutiva
-              </h4>
-            </div>
-            <div className="flex items-center gap-4">
-              <div className="flex items-center gap-2">
-                <span className="size-2.5 bg-primary rounded-sm"></span>
-                <span className="text-[10px] font-bold text-text-sub uppercase">Atual</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="size-2.5 bg-gray-300 dark:bg-zinc-700 rounded-sm"></span>
-                <span className="text-[10px] font-bold text-text-sub uppercase">Projetado</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="h-64 lg:h-80 w-full overflow-hidden">
-            <ResponsiveContainer width="100%" height="100%">
-              {activeTab === 'productivity' ? (
-                <BarChart data={productivityStats.chartData}>
-                  <CartesianGrid strokeDasharray="6 6" vertical={false} strokeOpacity={0.1} stroke="#94a3b8" />
-                  <XAxis dataKey="name" fontSize={10} axisLine={false} tickLine={false} tick={{ fill: '#94a3b8' }} dy={10} />
-                  <YAxis fontSize={10} axisLine={false} tickLine={false} tick={{ fill: '#94a3b8' }} dx={-10} />
-                  <Tooltip
-                    cursor={{ fill: '#f8fafc', opacity: 0.4 }}
-                    contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)', fontSize: '12px' }}
-                  />
-                  <Bar dataKey="concluidas" fill="#0056b3" radius={[4, 4, 0, 0]} barSize={24} />
-                  <Bar dataKey="pendentes" fill="#94a3b8" radius={[4, 4, 0, 0]} barSize={24} />
-                </BarChart>
-              ) : activeTab === 'finance' ? (
-                <AreaChart data={financeStats.chartData}>
-                  <defs>
-                    <linearGradient id="colorRec" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#078836" stopOpacity={0.2} />
-                      <stop offset="95%" stopColor="#078836" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="6 6" vertical={false} strokeOpacity={0.1} stroke="#94a3b8" />
-                  <XAxis dataKey="name" fontSize={10} axisLine={false} tickLine={false} tick={{ fill: '#94a3b8' }} dy={10} />
-                  <YAxis fontSize={10} axisLine={false} tickLine={false} tick={{ fill: '#94a3b8' }} dx={-10} />
-                  <Tooltip contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }} />
-                  <Area type="monotone" dataKey="receita" stroke="#078836" fillOpacity={1} fill="url(#colorRec)" strokeWidth={3} />
-                  <Area type="monotone" dataKey="despesa" stroke="#cf4444" fillOpacity={0} strokeWidth={2} strokeDasharray="5 5" />
-                </AreaChart>
-              ) : (
-                <BarChart data={pipelineStats.chartData} layout="vertical" margin={{ left: 20 }}>
-                  <CartesianGrid strokeDasharray="6 6" horizontal={true} vertical={false} strokeOpacity={0.1} stroke="#94a3b8" />
-                  <XAxis type="number" hide />
-                  <YAxis dataKey="name" type="category" width={80} fontSize={9} axisLine={false} tickLine={false} tick={{ fill: '#94a3b8' }} />
-                  <Tooltip contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }} />
-                  <Bar dataKey="value" radius={[0, 4, 4, 0]} barSize={20}>
-                    {pipelineStats.chartData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.fill} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              )}
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Side AI Context Panel */}
-        <div className="xl:col-span-4 flex flex-col gap-6">
-          <div className="bg-primary text-white p-6 lg:p-8 rounded-3xl shadow-xl shadow-primary/20 flex flex-col justify-between relative overflow-hidden min-h-[320px]">
-            <div className="absolute -top-10 -right-10 size-40 bg-white/10 rounded-full blur-3xl"></div>
-            <div className="relative z-10">
-              <div className="flex items-center gap-2 mb-6">
-                <span className="material-symbols-outlined filled text-xl">psychology</span>
-                <h4 className="font-black uppercase tracking-widest text-[10px]">IA Predictor Insight</h4>
-              </div>
-
-              {loadingAi ? (
-                <div className="space-y-4">
-                  <div className="h-3 bg-white/20 rounded w-full animate-pulse"></div>
-                  <div className="h-3 bg-white/20 rounded w-[90%] animate-pulse delay-75"></div>
-                  <div className="h-3 bg-white/20 rounded w-[70%] animate-pulse delay-150"></div>
-                </div>
-              ) : (
-                <div className="space-y-4 animate-in fade-in slide-in-from-bottom-2 duration-700">
-                  <p className="text-sm lg:text-base leading-relaxed text-white/90 italic font-medium">
-                    "{aiInsight || "Processando análise de tendência..."}"
-                  </p>
-                  <p className="text-[10px] font-black uppercase tracking-widest text-white/50">Confiabilidade: 94.2%</p>
-                </div>
-              )}
-            </div>
-
-            <button
-              onClick={fetchInsights}
-              disabled={loadingAi}
-              className="mt-8 bg-white/10 hover:bg-white/20 disabled:opacity-50 border border-white/20 text-white font-black text-[10px] py-4 px-4 rounded-2xl transition-all uppercase tracking-widest relative z-10 flex items-center justify-center gap-2"
-            >
-              {loadingAi ? (
-                <span className="size-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-              ) : (
-                <span className="material-symbols-outlined text-sm">refresh</span>
-              )}
-              Otimizar Visão
+          <div className="flex items-center gap-3">
+            <button className={`${glass} flex items-center gap-2 px-5 py-2.5 rounded-2xl text-xs font-bold text-slate-600 dark:text-white/70 hover:text-slate-900 dark:hover:text-white`}>
+              <span className="material-symbols-outlined text-lg text-primary">calendar_month</span>
+              Últimos 30 dias
+            </button>
+            <button className="flex items-center gap-2 px-6 py-2.5 bg-primary text-white rounded-2xl text-xs font-bold hover:shadow-lg hover:shadow-primary/30 hover:scale-105 transition-all">
+              <span className="material-symbols-outlined text-lg">download</span>
+              Exportar Relatório
             </button>
           </div>
+        </div>
 
-          <div className="bg-white dark:bg-zinc-900 p-6 rounded-2xl border border-gray-100 dark:border-zinc-800/50 shadow-sm flex-1">
-            <h4 className="font-black text-[10px] uppercase tracking-widest text-text-sub mb-6">Benchmarks do Setor</h4>
-            <div className="space-y-6">
-              <div className="flex items-center gap-4 group cursor-help">
-                <div className="size-10 bg-primary/10 rounded-xl flex items-center justify-center text-primary group-hover:scale-110 transition-transform">
-                  <span className="material-symbols-outlined text-xl">stars</span>
+        {/* ── KPI Grid ───────────────────────────────────────────── */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          {stats.map((s, i) => (
+            <div key={i} className={`${glassStrong} p-6 rounded-3xl group cursor-default`}>
+              <div className="flex justify-between items-start mb-6">
+                <div className="p-2.5 rounded-xl bg-white/10 dark:bg-white/5 text-primary dark:text-white shadow-sm">
+                  <span className="material-symbols-outlined text-xl" style={{ color: s.accent }}>{s.icon}</span>
                 </div>
-                <div>
-                  <p className="text-xs font-black">Performance Elite</p>
-                  <p className="text-[10px] text-text-sub font-medium leading-tight">Você superou 18% dos benchmarks globais de ROI este mês.</p>
-                </div>
+                <span className={`text-[10px] font-black tracking-widest px-2 py-1 rounded-lg ${s.up ? 'text-emerald-600 bg-emerald-50 dark:text-emerald-300 dark:bg-emerald-400/15' : 'text-red-500 bg-red-50 dark:text-red-300 dark:bg-red-400/15'}`}>
+                  {s.trend}
+                </span>
               </div>
-              <div className="flex items-center gap-4 group cursor-help">
-                <div className="size-10 bg-amber-500/10 rounded-xl flex items-center justify-center text-amber-600 group-hover:scale-110 transition-transform">
-                  <span className="material-symbols-outlined text-xl">speed</span>
+              <p className="text-[10px] font-black text-slate-400 dark:text-white/40 uppercase tracking-widest">{s.label}</p>
+              <h3 className="text-3xl font-display font-medium text-slate-900 dark:text-white mt-1">{s.value}</h3>
+              <div className="mt-5 h-1 w-full bg-slate-100 dark:bg-white/10 rounded-full overflow-hidden">
+                <div className="h-full rounded-full transition-all duration-1000"
+                  style={{ width: `${s.progress}%`, background: s.accent }} />
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* ── Charts & Pipeline ───────────────────────────────────── */}
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-8">
+          
+          {/* Main Chart */}
+          <div className={`${glassStrong} xl:col-span-2 p-8 rounded-[32px]`}>
+            <div className="flex justify-between items-center mb-10">
+              <div>
+                <h4 className="text-xl font-display font-medium text-slate-900 dark:text-white">Performance de Conversão</h4>
+                <p className="text-slate-400 dark:text-white/40 text-xs mt-1">Comparativo mensal de atribuição multicanal</p>
+              </div>
+              <div className="flex gap-5">
+                {[{ l: 'Pago', c: 'bg-primary' }, { l: 'Orgânico', c: 'bg-secondary' }].map(({ l, c }) => (
+                  <div key={l} className="flex items-center gap-2">
+                    <span className={`size-2.5 rounded-full ${c}`} />
+                    <span className="text-[10px] font-bold text-slate-400 dark:text-white/40 uppercase tracking-widest">{l}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="h-[300px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={reachData} margin={{ top: 0, right: 0, left: -25, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(0,0,0,0.05)" className="dark:stroke-white/5" />
+                  <XAxis dataKey="name" axisLine={false} tickLine={false}
+                    tick={{ fill: '#94a3b8', fontSize: 10, fontWeight: 700 }} dy={12} />
+                  <YAxis axisLine={false} tickLine={false}
+                    tick={{ fill: '#94a3b8', fontSize: 10, fontWeight: 700 }} />
+                  <Tooltip
+                    cursor={{ fill: 'rgba(0,63,136,0.04)' }}
+                    contentStyle={{
+                      background: 'rgba(255,255,255,0.95)', backdropFilter: 'blur(20px)',
+                      borderRadius: '16px', border: '1px solid rgba(0,63,136,0.1)',
+                      color: '#0D1B2A', fontSize: '12px',
+                    }}
+                    itemStyle={{ padding: '0' }}
+                  />
+                  <Bar dataKey="pago"     fill="#003F88" radius={[6,6,0,0]} barSize={28} />
+                  <Bar dataKey="organico" fill="#00B4D8" radius={[6,6,0,0]} barSize={28} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          {/* Pipeline Summary */}
+          <div className={`${glassStrong} p-8 rounded-[32px] relative overflow-hidden flex flex-col`}>
+            <div className="absolute top-0 right-0 w-48 h-48 bg-secondary/10 rounded-full blur-[60px] -mr-12 -mt-12 pointer-events-none" />
+            <div className="relative z-10 flex flex-col flex-1 space-y-8">
+              <h4 className="text-xl font-display font-medium text-slate-900 dark:text-white">Status do Pipeline</h4>
+              <div className="space-y-6">
+                {pipelineRows.map((row, i) => (
+                  <div key={i} className="space-y-3">
+                    <div className="flex justify-between items-end">
+                      <div>
+                        <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 dark:text-white/40">{row.label}</p>
+                        <p className="text-lg font-display font-medium text-slate-900 dark:text-white mt-0.5">
+                          R$ {row.value.toLocaleString()}
+                        </p>
+                      </div>
+                      <span className="text-[10px] font-bold text-secondary">{row.count} Oportunidades</span>
+                    </div>
+                    <div className="h-1 w-full bg-slate-100 dark:bg-white/10 rounded-full overflow-hidden">
+                      <div className="h-full rounded-full" style={{ width: `${row.progress}%`, background: row.bar }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="pt-6 border-t border-slate-100 dark:border-white/10 mt-auto">
+                <div className="flex justify-between items-center mb-5">
+                  <span className="text-xs text-slate-400 dark:text-white/50">Meta Trimestral</span>
+                  <span className="text-2xl font-display font-medium text-slate-900 dark:text-white">74%</span>
                 </div>
-                <div>
-                  <p className="text-xs font-black">Velocidade de Execução</p>
-                  <p className="text-[10px] text-text-sub font-medium leading-tight">O ciclo médio de tarefas está 14% mais rápido que o setorial.</p>
-                </div>
+                <button 
+                  onClick={() => setView?.(View.CLIENTS)}
+                  className={`${glass} w-full py-3.5 rounded-2xl text-[11px] font-bold text-slate-600 dark:text-white/70 hover:text-primary dark:hover:text-white hover:scale-[1.02] active:scale-95 transition-all tracking-widest uppercase shadow-sm hover:shadow-md`}
+                >
+                  Ver Pipeline Detalhado
+                </button>
               </div>
             </div>
           </div>
         </div>
+
+        {/* ── Task Table ─────────────────────────────────────────── */}
+        <div className={`${glassStrong} rounded-[32px] overflow-hidden`}>
+          <div className="px-8 py-6 border-b border-slate-100 dark:border-white/10">
+            <h4 className="text-xl font-display font-medium text-slate-900 dark:text-white">Tarefas Críticas</h4>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left">
+              <thead>
+                <tr className="bg-slate-50/70 dark:bg-white/5">
+                  {['Tarefa', 'Responsável', 'Prazo', 'Prioridade', 'Status'].map(h => (
+                    <th key={h} className="px-8 py-4 text-[10px] font-black text-slate-400 dark:text-white/40 uppercase tracking-widest">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-white/5">
+                {criticalTasks.length > 0 ? criticalTasks.map((task, i) => (
+                  <tr key={i} className="hover:bg-blue-50/40 dark:hover:bg-white/5 transition-colors">
+                    <td className="px-8 py-5">
+                      <div className="flex items-center gap-4">
+                        <div className="size-9 bg-primary/10 dark:bg-primary/30 rounded-xl flex items-center justify-center text-primary">
+                          <span className="material-symbols-outlined text-base">task</span>
+                        </div>
+                        <span className="text-sm font-bold text-slate-900 dark:text-white">{task.title}</span>
+                      </div>
+                    </td>
+                    <td className="px-8 py-5">
+                      <div className="flex items-center gap-3">
+                        <img src={task.assignee?.avatar || 'https://i.pravatar.cc/150?u=1'}
+                          className="size-8 rounded-full border border-slate-200 dark:border-white/20" alt="" />
+                        <span className="text-xs text-slate-500 dark:text-white/60">{task.assignee?.name || 'Não atribuído'}</span>
+                      </div>
+                    </td>
+                    <td className="px-8 py-5 text-xs text-slate-400 dark:text-white/50">{task.endDate || 'Sem prazo'}</td>
+                    <td className="px-8 py-5">
+                      <span className={`px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider ${
+                        task.priority === 'Critica' ? 'bg-red-50 text-red-500 dark:bg-red-400/20 dark:text-red-300' :
+                        task.priority === 'Alta'    ? 'bg-orange-50 text-orange-500 dark:bg-orange-400/20 dark:text-orange-300' :
+                                                     'bg-blue-50 text-blue-500 dark:bg-blue-400/20 dark:text-blue-300'}`}>
+                        {task.priority}
+                      </span>
+                    </td>
+                    <td className="px-8 py-5">
+                      <div className="flex items-center gap-2">
+                        <span className={`size-2 rounded-full ${
+                          task.status === 'Done'       ? 'bg-emerald-400' :
+                          task.status === 'InProgress' ? 'bg-primary'     : 'bg-slate-300 dark:bg-white/30'}`} />
+                        <span className="text-[10px] font-bold text-slate-400 dark:text-white/50 uppercase">{task.status}</span>
+                      </div>
+                    </td>
+                  </tr>
+                )) : (
+                  <tr>
+                    <td colSpan={5} className="px-8 py-12 text-center text-slate-300 dark:text-white/20 text-sm">
+                      Nenhuma tarefa crítica no momento.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* FAB */}
+        <button 
+          onClick={() => setIsQuickAddOpen(true)}
+          className="fixed bottom-10 right-10 size-14 bg-secondary text-white rounded-2xl shadow-2xl shadow-secondary/30 flex items-center justify-center hover:scale-110 active:scale-95 transition-all z-50"
+        >
+          <span className="material-symbols-outlined text-3xl">add</span>
+        </button>
+
+        {/* Quick Add Menu */}
+        {isQuickAddOpen && (
+          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
+            <div className="absolute inset-0 bg-black/60 backdrop-blur-md" onClick={() => setIsQuickAddOpen(false)}></div>
+            <div className={`${glass} w-full max-w-md rounded-[32px] p-10 flex flex-col gap-6 shadow-2xl relative animate-in fade-in zoom-in duration-300`}>
+              <div className="flex justify-between items-center">
+                <h3 className="text-2xl font-display font-medium dark:text-white">Ações Rápidas</h3>
+                <button onClick={() => setIsQuickAddOpen(false)} className="text-slate-400 hover:text-red-500 transition-colors">
+                  <span className="material-symbols-outlined">close</span>
+                </button>
+              </div>
+              
+              {!activeModal ? (
+                <div className="grid gap-4">
+                  <button 
+                    onClick={() => setActiveModal('task')}
+                    className="flex items-center gap-4 p-4 rounded-2xl bg-white/50 dark:bg-white/5 hover:bg-primary hover:text-white transition-all group"
+                  >
+                    <span className="material-symbols-outlined p-2 bg-primary/10 group-hover:bg-white/20 rounded-xl">task</span>
+                    <div className="text-left">
+                      <p className="text-sm font-bold">Nova Tarefa</p>
+                      <p className="text-[10px] opacity-60">Adicionar item ao Kanban</p>
+                    </div>
+                  </button>
+                  <button 
+                    onClick={() => setActiveModal('lead')}
+                    className="flex items-center gap-4 p-4 rounded-2xl bg-white/50 dark:bg-white/5 hover:bg-secondary hover:text-white transition-all group"
+                  >
+                    <span className="material-symbols-outlined p-2 bg-secondary/10 group-hover:bg-white/20 rounded-xl">person_add</span>
+                    <div className="text-left">
+                      <p className="text-sm font-bold">Novo Prospecto</p>
+                      <p className="text-[10px] opacity-60">Registrar no Pipeline</p>
+                    </div>
+                  </button>
+                </div>
+              ) : activeModal === 'task' ? (
+                <form onSubmit={handleCreateTask} className="space-y-4">
+                  <input required className="w-full bg-white/50 dark:bg-white/5 p-4 rounded-xl text-sm dark:text-white" placeholder="Título da tarefa" value={taskForm.title} onChange={e => setTaskForm({...taskForm, title: e.target.value})} />
+                  <input required className="w-full bg-white/50 dark:bg-white/5 p-4 rounded-xl text-sm dark:text-white" placeholder="Projeto" value={taskForm.project} onChange={e => setTaskForm({...taskForm, project: e.target.value})} />
+                  <div className="grid grid-cols-2 gap-4">
+                    <select className="bg-white/50 dark:bg-white/5 p-4 rounded-xl text-sm dark:text-white" value={taskForm.priority} onChange={e => setTaskForm({...taskForm, priority: e.target.value})}>
+                      <option value="Media">Média</option><option value="Alta">Alta</option><option value="Critica">Crítica</option>
+                    </select>
+                    <input type="date" required className="bg-white/50 dark:bg-white/5 p-4 rounded-xl text-sm dark:text-white" value={taskForm.dueDate} onChange={e => setTaskForm({...taskForm, dueDate: e.target.value})} />
+                  </div>
+                  <button type="submit" className="w-full py-4 bg-primary text-white rounded-xl font-bold text-sm shadow-xl hover:scale-105 transition-all">Criar Tarefa</button>
+                  <button type="button" onClick={() => setActiveModal(null)} className="w-full text-xs text-slate-400 font-bold hover:text-slate-600 transition-colors">Voltar</button>
+                </form>
+              ) : (
+                <form onSubmit={handleCreateLead} className="space-y-4">
+                  <input required className="w-full bg-white/50 dark:bg-white/5 p-4 rounded-xl text-sm dark:text-white" placeholder="Nome do prospecto" value={leadForm.name} onChange={e => setLeadForm({...leadForm, name: e.target.value})} />
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <input required type="email" className="w-full bg-white/50 dark:bg-white/5 p-4 rounded-xl text-sm dark:text-white" placeholder="Email corporativo" value={leadForm.email} onChange={e => setLeadForm({...leadForm, email: e.target.value})} />
+                    <input required className="w-full bg-white/50 dark:bg-white/5 p-4 rounded-xl text-sm dark:text-white" placeholder="Contacto / Telefone" value={leadForm.phone} onChange={e => setLeadForm({...leadForm, phone: e.target.value})} />
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <select className="w-full bg-white/50 dark:bg-white/5 p-4 rounded-xl text-sm dark:text-white" value={leadForm.provenance} onChange={e => setLeadForm({...leadForm, provenance: e.target.value})}>
+                      <option value="Google" className="dark:bg-slate-900">Google</option>
+                      <option value="Instagram" className="dark:bg-slate-900">Instagram</option>
+                      <option value="LinkedIn" className="dark:bg-slate-900">LinkedIn</option>
+                      <option value="Indicação" className="dark:bg-slate-900">Indicação</option>
+                    </select>
+                    <select className="w-full bg-white/50 dark:bg-white/5 p-4 rounded-xl text-sm dark:text-white">
+                      <option className="dark:bg-slate-900">Gestão de mídia</option>
+                      <option className="dark:bg-slate-900">Website</option>
+                      <option className="dark:bg-slate-900">E-commerce</option>
+                      <option className="dark:bg-slate-900">Automação</option>
+                    </select>
+                  </div>
+                  <button type="submit" className="w-full py-4 bg-secondary text-white rounded-xl font-bold text-sm shadow-xl hover:scale-105 transition-all">Registrar Lead</button>
+                  <button type="button" onClick={() => setActiveModal(null)} className="w-full text-xs text-slate-400 font-bold hover:text-slate-600 transition-colors">Voltar</button>
+                </form>
+              )}
+            </div>
+          </div>
+        )}
+
       </div>
     </div>
   );
 };
-

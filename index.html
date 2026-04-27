@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ocean Group Management</title>
     <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
     <script>
         tailwind.config = {
@@ -14,23 +14,26 @@
             theme: {
                 extend: {
                     colors: {
-                        "primary": "#0056b3",
-                        "primary-dark": "#004494",
-                        "primary-light": "#e6f0fa",
-                        "background-light": "#f9fafa",
-                        "background-dark": "#121c20",
-                        "surface-dark": "#1a262b",
-                        "text-main": "#101618",
-                        "text-sub": "#5e7d8d"
+                        "primary": "#003F88",
+                        "secondary": "#00B4D8",
+                        "tertiary": "#A7C4E0",
+                        "neutral-bg": "#F4F6FC",
+                        "background-light": "#F4F6FC",
+                        "background-dark": "#0a192f",
+                        "surface-dark": "#112240",
+                        "text-main": "#1C2B3A",
+                        "text-sub": "#5E7D8D"
                     },
                     fontFamily: {
-                        "display": ["Manrope", "sans-serif"]
+                        "display": ["Kanit", "sans-serif"],
+                        "sans": ["Inter", "sans-serif"]
                     },
                     borderRadius: {
                         "DEFAULT": "0.25rem",
                         "lg": "0.5rem",
                         "xl": "0.75rem",
-                        "2xl": "1rem"
+                        "2xl": "1rem",
+                        "3xl": "1.5rem"
                     }
                 }
             }
@@ -44,14 +47,14 @@
         .material-symbols-outlined.filled {
             font-variation-settings: 'FILL' 1;
         }
-        body { font-family: 'Manrope', sans-serif; }
+        body { font-family: 'Inter', sans-serif; }
         ::-webkit-scrollbar { width: 6px; height: 6px; }
         ::-webkit-scrollbar-track { background: transparent; }
         ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
         .dark ::webkit-scrollbar-thumb { background: #4b5563; }
 </style>
 </head>
-<body class="bg-background-light dark:bg-background-dark text-text-main dark:text-gray-100 antialiased overflow-hidden">
+<body class="bg-white dark:bg-background-dark text-text-main dark:text-gray-100 antialiased overflow-hidden">
     <div id="root"></div>
 <script type="module" src="/index.tsx"></script>
 </body>

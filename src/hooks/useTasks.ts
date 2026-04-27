@@ -15,13 +15,14 @@ export const useTasks = () => {
             if (mounted && session) {
                 fetchTasks();
             } else {
+                // Initial demo data for guest
+                setTasks([]);
                 setLoading(false);
             }
         };
 
         init();
 
-        // Subscribe to realtime changes
         const subscription = supabase
             .channel('tasks_channel')
             .on('postgres_changes', {
@@ -42,50 +43,34 @@ export const useTasks = () => {
     const fetchTasks = async () => {
         try {
             let data, fetchError;
-
-            // Try fetching from view first
             ({ data, error: fetchError } = await supabase
                 .from('tasks_with_users')
                 .select('*')
                 .order('created_at', { ascending: false }));
 
-            // If view extraction fails (likely because view blocks RLS or doesn't exist), fallback to raw table
             if (fetchError) {
-                console.warn('View fetch failed, falling back to raw table', fetchError);
                 ({ data, error: fetchError } = await supabase
                     .from('tasks')
-                    .select('*, responsible:users(name, avatar, role)') // Join with users manually
+                    .select('*, responsible:users(name, avatar, role)')
                     .order('created_at', { ascending: false }));
             }
 
             if (fetchError) throw fetchError;
 
-            // Transform data to match Task interface
-            const transformedTasks: Task[] = (data || []).map((task: any) => {
-                let isLate = false;
-                if (task.status !== 'Done') {
-                    const dueDate = new Date(task.due_date);
-                    dueDate.setHours(23, 59, 59, 999);
-                    if (dueDate < new Date()) {
-                        isLate = true;
-                    }
-                }
-
-                return {
-                    id: task.id,
-                    title: task.title,
-                    project: task.project,
-                    status: task.status,
-                    priority: task.priority,
-                    responsible: task.responsible?.name || task.responsible_name || 'Sem responsável',
-                    startDate: task.start_date,
-                    dueDate: task.due_date,
-                    objectives: task.objectives || [],
-                    completionReport: task.completion_report,
-                    managerFeedback: task.manager_feedback,
-                    isLate
-                };
-            });
+            const transformedTasks: Task[] = (data || []).map((task: any) => ({
+                id: task.id,
+                title: task.title,
+                project: task.project,
+                status: task.status,
+                priority: task.priority,
+                responsible: task.responsible?.name || task.responsible_name || 'Sem responsável',
+                startDate: task.start_date,
+                dueDate: task.due_date,
+                objectives: task.objectives || [],
+                completionReport: task.completion_report,
+                managerFeedback: task.manager_feedback,
+                isLate: task.status !== 'Done' && new Date(task.due_date) < new Date()
+            }));
 
             setTasks(transformedTasks);
             setError(null);
@@ -100,17 +85,25 @@ export const useTasks = () => {
     const createTask = async (taskData: Omit<Task, 'id'>) => {
         try {
             const { data: { user } } = await supabase.auth.getUser();
-            if (!user) throw new Error('No authenticated user');
+            
+            // Guest Mode Fallback
+            if (!user) {
+                const newTask: Task = {
+                    ...taskData,
+                    id: Math.random().toString(36).substr(2, 9),
+                    responsible: 'Visitante'
+                };
+                setTasks(prev => [newTask, ...prev]);
+                return;
+            }
 
-            // Get responsible user ID from users table
             let responsibleId: string | null = null;
             if (taskData.responsible) {
                 const { data: responsibleUser } = await supabase
                     .from('users')
-                    .select('id, name')
+                    .select('id')
                     .eq('name', taskData.responsible)
                     .single();
-
                 responsibleId = responsibleUser?.id || null;
             }
 
@@ -130,29 +123,6 @@ export const useTasks = () => {
                 .single();
 
             if (insertError) throw insertError;
-
-            // Create notification for assigned user (if not self-assigned)
-            if (responsibleId && responsibleId !== user.id) {
-                const { data: currentUser } = await supabase
-                    .from('users')
-                    .select('name')
-                    .eq('id', user.id)
-                    .single();
-
-                await supabase
-                    .from('notifications')
-                    .insert({
-                        user_id: responsibleId,
-                        task_id: data.id,
-                        type: 'task_assigned',
-                        title: `Nova Tarefa: ${taskData.title}`,
-                        description: `Você foi designado para esta tarefa por ${currentUser?.name || 'um gestor'}`
-                    } as any);
-            }
-
-            console.log('Task created successfully:', data);
-
-            // Immediately refresh tasks to update UI
             await fetchTasks();
         } catch (err: any) {
             console.error('Error creating task:', err);
@@ -162,15 +132,15 @@ export const useTasks = () => {
 
     const updateTask = async (id: string, updates: Partial<Task>) => {
         try {
+            const { data: { user } } = await supabase.auth.getUser();
+            if (!user) {
+                setTasks(prev => prev.map(t => t.id === id ? { ...t, ...updates } : t));
+                return;
+            }
+
             let responsible_id = undefined;
-
             if (updates.responsible) {
-                const { data: users } = await supabase
-                    .from('users')
-                    .select('id')
-                    .eq('name', updates.responsible)
-                    .single();
-
+                const { data: users } = await supabase.from('users').select('id').eq('name', updates.responsible).single();
                 responsible_id = users?.id || null;
             }
 
@@ -191,8 +161,6 @@ export const useTasks = () => {
                 .eq('id', id);
 
             if (updateError) throw updateError;
-
-            // Immediately refresh tasks to update UI
             await fetchTasks();
         } catch (err: any) {
             console.error('Error updating task:', err);
@@ -202,13 +170,14 @@ export const useTasks = () => {
 
     const deleteTask = async (id: string) => {
         try {
-            const { error: deleteError } = await supabase
-                .from('tasks')
-                .delete()
-                .eq('id', id);
+            const { data: { user } } = await supabase.auth.getUser();
+            if (!user) {
+                setTasks(prev => prev.filter(t => t.id !== id));
+                return;
+            }
 
+            const { error: deleteError } = await supabase.from('tasks').delete().eq('id', id);
             if (deleteError) throw deleteError;
-
             await fetchTasks();
         } catch (err: any) {
             console.error('Error deleting task:', err);
@@ -216,13 +185,6 @@ export const useTasks = () => {
         }
     };
 
-    return {
-        tasks,
-        loading,
-        error,
-        createTask,
-        updateTask,
-        deleteTask,
-        refetch: fetchTasks
-    };
+    return { tasks, loading, error, createTask, updateTask, deleteTask, refetch: fetchTasks };
 };
+
